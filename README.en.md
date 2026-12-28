@@ -54,6 +54,7 @@ Under *Settings migration*, choose **Take over**, then turn the original plugins
 - The original settings files are neither changed nor deleted.
 - Running it again changes nothing. What you set in Bases Enhanced is kept.
 - Colors and rules in `.base` files work without migration.
+- Colors and rules in the *global* settings of Bases Visuals do not reach tables by themselves (nor do they in Bases Visuals 0.21.0). To use them, turn Bases Visuals off and select **Choose Bases**. Each chosen `.base` file is backed up and gets what it lacks for the columns it uses. Nothing it has is replaced, and rules that would hide a rule of a view are left out. Bases in code blocks are not included.
 
 While an original plugin is on, the same features of Bases Enhanced wait, and you are told so.
 
@@ -73,6 +74,8 @@ npm test
 npm run lint
 npm run build
 ```
+
+`main.js` is kept in the repository. After a change in `src/`, run `npm run build` and commit it too; CI fails when it does not match the source.
 
 To release, run `npm version <version>` and push the tag. GitHub Actions tests, builds and publishes the three files.
 

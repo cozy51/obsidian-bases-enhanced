@@ -3647,6 +3647,32 @@ button.bpc-width-preset {
 	color: var(--text-normal);
 }
 
+.be-apply-list {
+	max-height: 40vh;
+	overflow-y: auto;
+	margin-block: var(--size-4-2);
+	border-block: var(--border-width) solid var(--background-modifier-border);
+}
+
+.be-apply-item {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--size-4-2);
+	padding-block: var(--size-4-1);
+	overflow-wrap: anywhere;
+}
+
+.be-apply-item input {
+	flex-shrink: 0;
+	margin-block-start: 0.2em;
+}
+
+.be-apply-note {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	overflow-wrap: anywhere;
+}
+
 @media (max-width: 600px) {
 	.be-column-layout__row {
 		grid-template-columns: minmax(0, 1fr);

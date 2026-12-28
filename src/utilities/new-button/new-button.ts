@@ -16,13 +16,15 @@ const TEMPLATE_DELAY_MS = 200;
 /** What a Base's New button does: Obsidian's own action, with a template, or a command instead. */
 export class NewButtonActions {
 	private pending: { templatePath: string; timer: number } | null = null;
-	private applyTimer = 0;
+	/** One for each new note that waits for its template. */
+	private readonly applyTimers = new Set<number>();
 
 	constructor(private readonly app: App, private readonly store: EnhancedSettingsStore) {}
 
 	dispose(): void {
 		this.disarm();
-		window.clearTimeout(this.applyTimer);
+		for (const timer of this.applyTimers) window.clearTimeout(timer);
+		this.applyTimers.clear();
 	}
 
 	openMenu(event: MouseEvent, key: string): void {
@@ -66,10 +68,11 @@ export class NewButtonActions {
 		const { pending } = this;
 		if (!pending || !(file instanceof TFile) || file.extension !== 'md') return;
 		this.disarm();
-		window.clearTimeout(this.applyTimer);
-		this.applyTimer = window.setTimeout(() => {
+		const timer = window.setTimeout(() => {
+			this.applyTimers.delete(timer);
 			applyTemplate(this.app, file, pending.templatePath).catch(() => new Notice(t('newButton.templateFailed')));
 		}, TEMPLATE_DELAY_MS);
+		this.applyTimers.add(timer);
 	}
 
 	/** Assignments follow a Base, a note or a template that is renamed. */

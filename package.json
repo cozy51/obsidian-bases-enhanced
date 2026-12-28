@@ -10,7 +10,7 @@
 		"lint": "eslint .",
 		"test": "vitest run",
 		"test:bundle": "npm run build && node --check main.js && node scripts/bundle-smoke.mjs",
-		"version": "node version-bump.mjs && git add manifest.json versions.json",
+		"version": "node version-bump.mjs && npm run build && git add manifest.json versions.json main.js",
 		"check:i18n": "node scripts/find-untranslated.mjs"
 	},
 	"keywords": [
