@@ -21,6 +21,8 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run test:bundle
+      - name: Check that main.js in the repository is built from this source
+        run: git diff --exit-code --stat -- main.js
       - uses: actions/upload-artifact@v4
         with:
           name: bases-enhanced

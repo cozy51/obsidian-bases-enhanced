@@ -74,6 +74,8 @@ npm run lint
 npm run build
 ```
 
+`main.js` is kept in the repository. After a change in `src/`, run `npm run build` and commit it too; CI fails when it does not match the source.
+
 To release, run `npm version <version>` and push the tag. GitHub Actions tests, builds and publishes the three files.
 
 ## License

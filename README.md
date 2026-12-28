@@ -99,6 +99,8 @@ npm run lint
 npm run build
 ```
 
+`main.js` もリポジトリに含めています。`src/` を変更したら `npm run build` を実行し、`main.js` も一緒にコミットしてください。ソースとずれているとCIが失敗します。
+
 リリースするには、`npm version <バージョン>` でバージョンを更新し、同じ番号のタグをプッシュします。GitHub Actionsがテストとビルドを行い、Releasesに3つのファイルを公開します。
 
 ## ライセンス
