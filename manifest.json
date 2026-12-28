@@ -1,0 +1,10 @@
+{
+	"id": "bases-enhanced",
+	"name": "Bases Enhanced",
+	"version": "1.0.0",
+	"minAppVersion": "1.13.0",
+	"description": "Formatting, layout, column search and pagination for Bases, in English and Japanese.",
+	"author": "cozy51",
+	"authorUrl": "https://github.com/cozy51",
+	"isDesktopOnly": false
+}

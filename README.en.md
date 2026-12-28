@@ -1,0 +1,81 @@
+# Bases Enhanced
+
+Adds formatting, layout, column search and pagination to **Bases** in Obsidian.
+
+[日本語](README.md)
+
+![An FMEA table with long Japanese pills and text shown in full, and centered number columns](docs/screenshot.png)
+
+It combines [Bases Visuals](https://github.com/gabrielbacha/obsidian-base-visuals) and [Bases Utilities](https://github.com/BagOfTips/Bases-Utilities), and adds a Japanese interface, full text wrapping, cell alignment and automatic row height. You do not need the original plugins. It extends Bases rather than replacing it, so your `.base` files and notes keep working as they are.
+
+## Install
+
+Needs Obsidian 1.13.0 or later.
+
+1. Download `main.js`, `manifest.json` and `styles.css` from [Releases](https://github.com/cozy51/obsidian-bases-enhanced/releases).
+2. Put them in `.obsidian/plugins/bases-enhanced/` in your vault.
+3. Reload Obsidian and turn on **Bases Enhanced** under Settings → Community plugins.
+
+With [BRAT](https://github.com/TfTHacker/obsidian42-brat), add `cozy51/obsidian-bases-enhanced`.
+
+## Use
+
+A Base shown as a table gets two toolbar buttons, **Format** and **Layout**.
+
+**Format** has three tabs: pill colors, conditional formatting (rules and color scales), and *Alignment and wrapping*. In the last one, first choose what to change: selected columns, all columns, or the number, text or list columns. You can reset columns or the whole view. The heading menu opens it for one column.
+
+- **Wrap text**: default, one line, or full text
+- **Wrap pill text**: the long text of one pill in full
+- **Wrap pills**: the pills of a cell on several lines
+
+**Layout** sets the row height (standard, fixed in pixels, or automatic), pagination (on or off, results per page, control position) and column widths. The page size is the view's own results limit. The controls are hidden when the results fit on one page.
+
+**Column search**: click a heading, or choose *Search this column* in its menu. To sort with a click as in Obsidian, turn off *Search on heading click* in the settings.
+
+**New button**: right-click it to assign a template or a command.
+
+Every feature can be turned off in the settings. The language follows Obsidian.
+
+## Where settings are saved
+
+| Settings | Saved in |
+| --- | --- |
+| Alignment, wrapping, row height, pagination | `basesEnhanced` in each view of the `.base` file |
+| Colors, rules, wrap pills | `basesStudio` in the `.base` file, the format of Bases Visuals |
+| Features on or off, New button actions | the plugin's `data.json` |
+
+Keys the plugin does not know are kept, and settings saved by a newer version are never overwritten. Column searches and the current page are not saved.
+
+## Moving from the original plugins
+
+Under *Settings migration*, choose **Take over**, then turn the original plugins off.
+
+- A backup is written to `.obsidian/plugins/bases-enhanced/backups/` first. If that fails, nothing is migrated.
+- The original settings files are neither changed nor deleted.
+- Running it again changes nothing. What you set in Bases Enhanced is kept.
+- Colors and rules in `.base` files work without migration.
+
+While an original plugin is on, the same features of Bases Enhanced wait, and you are told so.
+
+## Limits
+
+- Alignment, wrapping and row height are for table views. Pagination and column search also act on the results of other views.
+- Row height and pagination rely on parts of Obsidian that are not public. If a version lacks them, only that feature stops, and the standard display is used.
+- With automatic height, rows not shown yet are estimated, so the scrollbar can change length a little.
+
+What was tested is listed in [docs/testing.md](docs/testing.md) (Japanese).
+
+## Development
+
+```bash
+npm ci
+npm test
+npm run lint
+npm run build
+```
+
+To release, run `npm version <version>` and push the tag. GitHub Actions tests, builds and publishes the three files.
+
+## License
+
+[MIT License](LICENSE). Based on Bases Visuals (© 2026 Gabriel, MIT) and Bases Utilities (© 2026 Bag of Tips, MIT). Full texts, including the bundled libraries, are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

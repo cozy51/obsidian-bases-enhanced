@@ -1,0 +1,42 @@
+{
+	"name": "bases-enhanced",
+	"version": "1.0.0",
+	"description": "Formatting, layout, search and pagination for Obsidian Bases.",
+	"main": "main.js",
+	"type": "module",
+	"scripts": {
+		"dev": "node esbuild.config.mjs",
+		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+		"lint": "eslint .",
+		"test": "vitest run",
+		"test:bundle": "npm run build && node --check main.js && node scripts/bundle-smoke.mjs",
+		"version": "node version-bump.mjs && git add manifest.json versions.json",
+		"check:i18n": "node scripts/find-untranslated.mjs"
+	},
+	"keywords": [
+		"obsidian",
+		"bases",
+		"properties",
+		"colors"
+	],
+	"author": "cozy51",
+	"license": "MIT",
+	"devDependencies": {
+		"@eslint/js": "^9.39.4",
+		"@types/jsdom": "21.1.7",
+		"@types/node": "^22.15.17",
+		"esbuild": "^0.25.5",
+		"eslint": "^9.39.4",
+		"eslint-plugin-obsidianmd": "^0.4.0",
+		"globals": "^17.6.0",
+		"jiti": "^2.6.1",
+		"jsdom": "^26.1.0",
+		"obsidian": "latest",
+		"typescript": "^5.8.3",
+		"typescript-eslint": "^8.59.1",
+		"vitest": "^3.2.4"
+	},
+	"dependencies": {
+		"@gabrielbacha/bases-contract": "^2.4.1"
+	}
+}
