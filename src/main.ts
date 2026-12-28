@@ -1,4 +1,4 @@
-import { Notice, Plugin, type EventRef } from 'obsidian';
+import { Notice, Plugin, type EventRef, type TFile } from 'obsidian';
 import type { BaseController, BaseViewConfig } from './compatibility/base-controller';
 import {
 	findNativeTableView,
@@ -8,6 +8,7 @@ import {
 import { disablePlugin, isPluginEnabled } from './compatibility/other-plugins';
 import { t } from './i18n';
 import { SOURCE_NAMES, UTILITIES_ID, VISUALS_ID, type SourceId } from './migration/merge';
+import { ApplyToBases, hasSharedVisuals, type ApplyPlan } from './migration/apply-to-bases';
 import { Migration, type MigrationResult } from './migration/migration';
 import { BaseVisualStoreRepository } from './settings/base-visual-store';
 import {
@@ -34,6 +35,7 @@ const CONFLICTS: readonly SourceId[] = [VISUALS_ID, UTILITIES_ID];
 
 export default class BasesEnhancedPlugin extends Plugin {
 	migration!: Migration;
+	private applying!: ApplyToBases;
 	private visuals!: SettingsStore;
 	private enhanced!: EnhancedSettingsStore;
 	private baseStores!: BaseVisualStoreRepository;
@@ -71,6 +73,7 @@ export default class BasesEnhancedPlugin extends Plugin {
 		this.enhanced = new EnhancedSettingsStore(normalizeEnhancedSettings(this.stored.enhanced), () =>
 			this.save().catch(() => void new Notice(t('store.saveFailed'))));
 		this.migration = this.createMigration();
+		this.applying = new ApplyToBases(this.app, this.pluginFolder(), () => this.visuals.settings);
 		this.createFeatures();
 		this.addSettingTab(new BasesEnhancedSettingTab(this.app, this, this.enhanced));
 		this.addCommand({
@@ -139,6 +142,28 @@ export default class BasesEnhancedPlugin extends Plugin {
 			: t(`migration.${outcome.status}`)}`);
 		if (result.backup) lines.push(t('migration.backup', { path: result.backup }));
 		return lines.join('\n');
+	}
+
+	/** Not while Bases Visuals is on: both would write to the same Bases. */
+	canApplyToBases(): boolean {
+		return hasSharedVisuals(this.visuals.settings) && !this.conflictingPlugins().includes(VISUALS_ID);
+	}
+
+	planApplyToBases(): Promise<ApplyPlan> {
+		return this.applying.plan();
+	}
+
+	async applyToBases(files: TFile[]): Promise<string> {
+		try {
+			const result = await this.applying.run(files);
+			const lines = [t('apply.done', { count: result.changed.length })];
+			if (result.failed.length) lines.push(t('apply.notChanged', { paths: result.failed.join(', ') }));
+			if (result.backup) lines.push(t('migration.backup', { path: result.backup }));
+			return lines.join('\n');
+		} catch (error) {
+			console.error('Bases Enhanced: the settings were not applied.', error);
+			return t('apply.failed');
+		}
 	}
 
 	private async offerMigration(): Promise<void> {
@@ -255,9 +280,13 @@ export default class BasesEnhancedPlugin extends Plugin {
 		return current && !views.includes(current) ? [current, ...views] : views;
 	}
 
+	private pluginFolder(): string {
+		return this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
+	}
+
 	private createMigration(): Migration {
 		return new Migration(this.app, {
-			folder: this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`,
+			folder: this.pluginFolder(),
 			currentText: () => JSON.stringify(this.data(), null, 2),
 			visuals: () => this.data().visuals,
 			enhanced: () => this.enhanced.settings,

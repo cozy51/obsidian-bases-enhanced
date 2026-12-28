@@ -1,6 +1,7 @@
-import type { App, DataAdapter } from 'obsidian';
+import type { App } from 'obsidian';
 import { SettingsStore } from '../settings/settings-store';
 import { isRecord, type EnhancedSettings } from '../settings/enhanced-settings';
+import { writeBackup } from './backup';
 import { mergeUtilities, mergeVisuals, UTILITIES_ID, VISUALS_ID, type SourceId } from './merge';
 
 export type SourceState =
@@ -104,20 +105,10 @@ export class Migration {
 		}
 	}
 
-	private async backup(sources: Array<{ id: SourceId; text: string }>, now: Date): Promise<string> {
-		const { adapter } = this.app.vault;
-		const root = `${this.target.folder}/backups`;
-		const stamp = now.toISOString().replace(/[:.]/g, '-');
-		await ensureFolder(adapter, root);
-		let folder = `${root}/${stamp}`;
-		for (let count = 2; await adapter.exists(folder); count += 1) folder = `${root}/${stamp}-${count}`;
-		await adapter.mkdir(folder);
-		for (const source of sources) await adapter.write(`${folder}/${source.id}.json`, source.text);
-		await adapter.write(`${folder}/bases-enhanced.json`, this.target.currentText());
-		return folder;
+	private backup(sources: Array<{ id: SourceId; text: string }>, now: Date): Promise<string> {
+		return writeBackup(this.app.vault.adapter, this.target.folder, now, [
+			...sources.map((source) => [`${source.id}.json`, source.text] as const),
+			['bases-enhanced.json', this.target.currentText()],
+		]);
 	}
-}
-
-async function ensureFolder(adapter: DataAdapter, path: string): Promise<void> {
-	if (!await adapter.exists(path)) await adapter.mkdir(path);
 }

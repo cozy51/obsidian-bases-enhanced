@@ -1,8 +1,9 @@
-import { PluginSettingTab, type App, type SettingDefinitionItem } from 'obsidian';
+import { PluginSettingTab, type App, type SettingDefinitionItem, type TFile } from 'obsidian';
 import { canDisablePlugins } from '../compatibility/other-plugins';
 import { t, type TranslationKey } from '../i18n';
 import type BasesEnhancedPlugin from '../main';
 import { SOURCE_NAMES, type SourceId } from '../migration/merge';
+import { ApplyToBasesModal } from '../migration/apply-to-bases-modal';
 import type { SourceState } from '../migration/migration';
 import { FEATURES, isControlPosition, type EnhancedSettingsStore, type Feature } from './enhanced-settings';
 
@@ -20,6 +21,7 @@ const UTILITIES_REPOSITORY = 'https://github.com/BagOfTips/Bases-Utilities';
 export class BasesEnhancedSettingTab extends PluginSettingTab {
 	private sources: SourceState[] | null = null;
 	private report = '';
+	private applyReport = '';
 
 	constructor(app: App, private readonly owner: BasesEnhancedPlugin, private readonly store: EnhancedSettingsStore) {
 		super(app, owner);
@@ -67,6 +69,16 @@ export class BasesEnhancedSettingTab extends PluginSettingTab {
 								button.setDisabled(true);
 								void this.migrate();
 							}));
+					},
+				},
+				{
+					name: t('apply.name'),
+					desc: this.applyText(),
+					render: (setting) => {
+						setting.addButton((button) => button
+							.setButtonText(t('apply.start'))
+							.setDisabled(!this.owner.canApplyToBases())
+							.onClick(() => void this.chooseBases()));
 					},
 				},
 			] },
@@ -148,6 +160,31 @@ export class BasesEnhancedSettingTab extends PluginSettingTab {
 			}
 			for (const line of this.report.split('\n').filter(Boolean)) fragment.createDiv({ cls: 'be-setting-result', text: line });
 		});
+	}
+
+	private applyText(): DocumentFragment {
+		return createFragment((fragment) => {
+			fragment.createDiv({ text: t('apply.detail') });
+			for (const line of this.applyReport.split('\n').filter(Boolean)) fragment.createDiv({ cls: 'be-setting-result', text: line });
+		});
+	}
+
+	private async chooseBases(): Promise<void> {
+		const plan = await this.owner.planApplyToBases();
+		if (plan.bases.length) {
+			new ApplyToBasesModal(this.app, plan, (files) => void this.applyTo(files)).open();
+			return;
+		}
+		this.applyReport = [
+			t('apply.nothing'),
+			plan.unusable.length ? t('apply.unusable', { paths: plan.unusable.join(', ') }) : '',
+		].filter(Boolean).join('\n');
+		this.update();
+	}
+
+	private async applyTo(files: TFile[]): Promise<void> {
+		this.applyReport = await this.owner.applyToBases(files);
+		this.update();
 	}
 
 	private async detect(): Promise<void> {

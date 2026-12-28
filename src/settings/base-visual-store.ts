@@ -641,7 +641,7 @@ export class BaseVisualStoreRepository {
 	}
 }
 
-function scopedSettings(
+export function scopedSettings(
 	global: BasesPillColorsSettings,
 	base: StudioBase,
 	view: StudioView,
@@ -668,7 +668,7 @@ function scopedSettings(
  * What the settings do not hold (types, labels, styles, unknown keys) stays as it is, and a choice
  * that did not change keeps its stored form.
  */
-function baseFromSettings(
+export function baseFromSettings(
 	settings: BasesPillColorsSettings,
 	current: StudioBase,
 	globalPaletteTemplateId: BasesPillColorsSettings['paletteTemplateId'],
@@ -789,7 +789,7 @@ function writeRules(
 	block.rules = storedScaleRules(storedRules(current.rules, rules), scales);
 }
 
-interface BasePropertyContext {
+export interface BasePropertyContext {
 	aliases: Map<string, string>;
 	definedPropertyIds: Set<string>;
 	listPropertyIds: Set<string>;
@@ -799,63 +799,65 @@ interface BasePropertyContext {
 
 async function loadBasePropertyContext(app: App, scope: HTMLElement): Promise<BasePropertyContext> {
 	const aliases = new Map<string, string>();
-	const definedPropertyIds = new Set<string>();
-	const listPropertyIds = new Set<string>();
-	const nonListPropertyIds = new Set<string>();
-	const nativeIds = getNativePropertyIds(app, scope);
-	for (const propertyId of nativeIds) {
+	for (const propertyId of getNativePropertyIds(app, scope)) {
 		aliases.set(propertyId, propertyId);
 		const displayName = getNativePropertyDisplayName(app, scope, propertyId);
 		if (displayName) aliases.set(displayName, propertyId);
 	}
-
 	const file = getNativeBaseFile(app, scope);
-	if (!file || !app.vault?.cachedRead) {
-		return { aliases, definedPropertyIds, listPropertyIds, nonListPropertyIds, referencedPropertyIds: new Set() };
-	}
+	if (!file || !app.vault?.cachedRead) return readPropertyContext(null, aliases);
 	try {
-		const parsed = parseYaml(await app.vault.cachedRead(file)) as Record<string, unknown> | null;
-		if (!parsed) return { aliases, definedPropertyIds, listPropertyIds, nonListPropertyIds, referencedPropertyIds: new Set() };
-		const definitions = isRecord(parsed.properties) ? parsed.properties : {};
-		const lowerAliases = new Map<string, string | null>();
-		for (const [name, definition] of Object.entries(definitions)) {
-			const canonical = canonicalPropertyId(name);
-			definedPropertyIds.add(canonical);
-			registerAlias(aliases, lowerAliases, name, canonical);
-			registerAlias(aliases, lowerAliases, canonical, canonical);
-			if (isRecord(definition) && typeof definition.displayName === 'string') {
-				registerAlias(aliases, lowerAliases, definition.displayName, canonical);
-			}
-			if (isListDefinition(definition)) listPropertyIds.add(canonical);
-			else if (isTypedDefinition(definition)) nonListPropertyIds.add(canonical);
-		}
-		for (const [alias, canonical] of lowerAliases) {
-			if (canonical) aliases.set(alias, canonical);
-		}
-		for (const alias of [...aliases.keys()]) {
-			const canonical = lowerAliases.get(alias.replace(/^note\./, '').toLocaleLowerCase());
-			if (canonical) aliases.set(alias, canonical);
-		}
-		for (const [alias, canonical] of [...aliases]) {
-			aliases.set(`note.${alias}`.replace(/^note\.note\./, 'note.'), canonical);
-		}
-		const referencedPropertyIds = new Set(
-			collectViewPropertyReferences(parsed.views).map((propertyId) =>
-				resolveWithAliases(aliases, canonicalPropertyId(propertyId))),
-		);
-		return { aliases, definedPropertyIds, listPropertyIds, nonListPropertyIds, referencedPropertyIds };
+		return readPropertyContext(parseYaml(await app.vault.cachedRead(file)) as Record<string, unknown> | null, aliases);
 	} catch {
-		return { aliases, definedPropertyIds, listPropertyIds, nonListPropertyIds, referencedPropertyIds: new Set() };
+		return readPropertyContext(null, aliases);
 	}
 }
 
+/** The properties a Base file declares and its views use, added to the names known already. */
+export function readPropertyContext(
+	parsed: Record<string, unknown> | null,
+	aliases = new Map<string, string>(),
+): BasePropertyContext {
+	const definedPropertyIds = new Set<string>();
+	const listPropertyIds = new Set<string>();
+	const nonListPropertyIds = new Set<string>();
+	if (!parsed) return { aliases, definedPropertyIds, listPropertyIds, nonListPropertyIds, referencedPropertyIds: new Set() };
+	const definitions = isRecord(parsed.properties) ? parsed.properties : {};
+	const lowerAliases = new Map<string, string | null>();
+	for (const [name, definition] of Object.entries(definitions)) {
+		const canonical = canonicalPropertyId(name);
+		definedPropertyIds.add(canonical);
+		registerAlias(aliases, lowerAliases, name, canonical);
+		registerAlias(aliases, lowerAliases, canonical, canonical);
+		if (isRecord(definition) && typeof definition.displayName === 'string') {
+			registerAlias(aliases, lowerAliases, definition.displayName, canonical);
+		}
+		if (isListDefinition(definition)) listPropertyIds.add(canonical);
+		else if (isTypedDefinition(definition)) nonListPropertyIds.add(canonical);
+	}
+	for (const [alias, canonical] of lowerAliases) {
+		if (canonical) aliases.set(alias, canonical);
+	}
+	for (const alias of [...aliases.keys()]) {
+		const canonical = lowerAliases.get(alias.replace(/^note\./, '').toLocaleLowerCase());
+		if (canonical) aliases.set(alias, canonical);
+	}
+	for (const [alias, canonical] of [...aliases]) {
+		aliases.set(`note.${alias}`.replace(/^note\.note\./, 'note.'), canonical);
+	}
+	const referencedPropertyIds = new Set(
+		collectViewPropertyReferences(parsed.views).map((propertyId) =>
+			resolveWithAliases(aliases, canonicalPropertyId(propertyId))),
+	);
+	return { aliases, definedPropertyIds, listPropertyIds, nonListPropertyIds, referencedPropertyIds };
+}
 
 /**
  * The options a Base declares in its native `properties` block, keyed by canonical property ID.
  * They are read in two forms: a map of value to colour (`done: green`) or a list of values or
  * `{ value, color }` records. Nothing is written back.
  */
-function nativeDeclaredOptions(definitions: unknown): Record<string, StudioOption[]> {
+export function nativeDeclaredOptions(definitions: unknown): Record<string, StudioOption[]> {
 	const declared: Record<string, StudioOption[]> = {};
 	if (!isRecord(definitions)) return declared;
 	for (const [name, definition] of Object.entries(definitions)) {
@@ -941,7 +943,7 @@ function registerAlias(
 	lowerAliases.set(lower, existing === undefined || existing === canonical ? canonical : null);
 }
 
-function resolveWithAliases(aliases: Map<string, string>, propertyId: string): string {
+export function resolveWithAliases(aliases: Map<string, string>, propertyId: string): string {
 	const trimmed = propertyId.trim();
 	return aliases.get(trimmed)
 		?? aliases.get(trimmed.replace(/^note\./, ''))

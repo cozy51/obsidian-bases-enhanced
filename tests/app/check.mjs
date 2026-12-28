@@ -286,11 +286,12 @@ const scenarios = {
 		const visuals = {
 			schemaVersion: 11, paletteTemplateId: 'default',
 			options: { 'note.状態::%E5%AE%8C%E4%BA%86': { propertyId: 'note.状態', value: '完了', override: { kind: 'preset', name: 'green' } } },
-			rules: [], future: { keep: true },
+			rules: [{ id: 'shared-sev', name: '重大', enabled: true, propertyId: 'note.SEV', operator: 'is-not-empty', target: 'cell', scope: 'base', color: { kind: 'preset', name: 'red' }, backgroundOpacity: 30 }],
+			future: { keep: true },
 		};
 		const utilities = { controlPosition: 'both', leftClickColumnSearch: false, newButtonActions: {} };
 		const app = await launch({
-			files: { ...notes(12), '一覧.base': base({ view: allWrapped, root: wrapPills, limit: '    limit: 5\n' }) },
+			files: { ...notes(12), '一覧.base': base({ view: allWrapped, root: wrapPills, limit: '    limit: 5\n' }), '別.base': base() },
 			pluginData: { 'bases-pill-colors': visuals, 'bases-utilities': utilities },
 		});
 		let { page } = app;
@@ -316,6 +317,21 @@ const scenarios = {
 			const text = await settings.locator('body').innerText();
 			check('設定画面の6カテゴリ', ['一般設定', '表示・書式', '検索・操作', 'ページ分割', '設定移行', 'プラグイン情報'].every((name) => text.includes(name)), text);
 			await shot(settings, 'settings');
+			// The colours and rules taken over, given to one of the two Bases, through the settings.
+			const untouched = await app.read('別.base');
+			check('反映前はルールが表に出ない', await page.locator('.bases-tbody .bpc-rule-cell').count() === 0);
+			await settings.getByRole('button', { name: 'Baseを選ぶ' }).click();
+			await wait(page, 500);
+			const holder = await page.locator('.be-apply-list').count() ? page : settings;
+			check('反映先のBaseを一覧表示', await holder.locator('.be-apply-list .be-apply-item').count() === 2, await holder.locator('body').innerText());
+			await shot(holder, 'apply');
+			await holder.locator('.be-apply-item', { hasText: '別.base' }).locator('input').click();
+			await holder.getByRole('button', { name: '1 件のBaseに反映' }).click();
+			await wait(page, 1500);
+			const applied = await app.read('一覧.base');
+			check('選んだBaseだけに反映', applied.includes('shared-sev') && applied.includes('完了') && applied.includes('basesEnhanced') && await app.read('別.base') === untouched, applied);
+			check('開いている表にすぐ反映', await page.locator('.bases-tbody .bpc-rule-cell').count() > 0);
+			check('反映の結果を表示', (await settings.locator('body').innerText()).includes('1 件のBaseに反映しました'));
 			await page.evaluate(() => window.app.setting.close());
 			// Each feature off, and on again.
 			const marks = () => page.evaluate(() => ({
