@@ -183,6 +183,69 @@ describe('BaseVisualStoreRepository', () => {
 		root.remove();
 	});
 
+	it('follows the removal of the whole block elsewhere, but not a file it cannot read', async () => {
+		const root = document.body.createDiv();
+		const scope = root.createDiv('bases-view');
+		const baseFile = { path: 'tasks.base', extension: 'base' };
+		const plain = JSON.stringify({ views: [{ type: 'table', name: 'Mine' }] });
+		let source = JSON.stringify({
+			[STUDIO_KEY]: { version: 1, rules: [{ id: 'shared', name: 'Shared', enabled: true, propertyId: 'note.a', operator: 'is-not-empty', target: 'row', color: { kind: 'preset', name: 'red' }, backgroundOpacity: 0.2 }] },
+			views: [{ type: 'table', name: 'Mine' }],
+		});
+		const config = { name: 'Mine', type: 'table', get: () => undefined, set: () => undefined };
+		const nativeTable = { type: 'table', containerEl: scope, config, path: baseFile.path };
+		const leaf = { view: { containerEl: root, nativeTable } } as unknown as WorkspaceLeaf;
+		let modified: (file: unknown) => void = () => undefined;
+		let holdWrite: Promise<void> | null = null;
+		const app = {
+			workspace: { getLeavesOfType: (type: string) => type === 'bases' ? [leaf] : [] },
+			vault: {
+				getFileByPath: (path: string) => path === baseFile.path ? baseFile : null,
+				cachedRead: async () => source,
+				on: (_name: string, callback: (file: unknown) => void) => { modified = callback; return {}; },
+				process: async (_file: unknown, update: (current: string) => string) => {
+					await holdWrite;
+					source = update(source);
+				},
+			},
+		} as unknown as App;
+		const repository = new BaseVisualStoreRepository(app, new SettingsStore(structuredClone(DEFAULT_SETTINGS), async () => undefined));
+		repository.watch(() => undefined);
+		const store = repository.forScope(scope);
+		const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+		await vi.waitFor(() => expect(store.settings.rules).toHaveLength(1));
+
+		// A file that cannot be read says nothing about the block.
+		const readable = source;
+		source = '{ broken';
+		modified(baseFile);
+		await settle();
+		expect(store.settings.rules).toHaveLength(1);
+
+		source = plain;
+		modified(baseFile);
+		await vi.waitFor(() => expect(store.settings.rules).toHaveLength(0));
+
+		// A choice that is still being saved is not taken for a removed one.
+		source = readable;
+		modified(baseFile);
+		await vi.waitFor(() => expect(store.settings.rules).toHaveLength(1));
+		let release: () => void = () => undefined;
+		holdWrite = new Promise((resolve) => { release = resolve; });
+		store.setPropertyStrategy('note.b', { mode: 'status' });
+		const flushed = store.flush();
+		await settle();
+		source = plain;
+		modified(baseFile);
+		await settle();
+		expect(store.getExplicitPropertyStrategy('note.b')).toEqual({ mode: 'status' });
+		release();
+		await flushed;
+
+		await repository.dispose();
+		root.remove();
+	});
+
 	it('scopes list properties to the current base and migrates display aliases', async () => {
 		const root = document.body.createDiv();
 		const scope = root.createDiv('bases-view');

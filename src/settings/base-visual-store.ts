@@ -96,6 +96,8 @@ interface BaseStoreGroup {
 	base: StudioBase;
 	/** The Base's block as last read from, or written to, the file. */
 	fileBase: StudioBase;
+	/** Whether `fileBase` came from the file. Until then it can be an old copy that a view held. */
+	inFile: boolean;
 	records: Set<StoreRecord>;
 	/** Changes not written yet, in order. Each is merged onto the file as it is then. */
 	pending: BaseChange[];
@@ -387,13 +389,20 @@ export class BaseVisualStoreRepository {
 		if (record.released || this.recordsByStore.get(record.store) !== record) return;
 		record.store.setDeclaredOptions(stored.declared);
 		const group = record.group;
-		if (stored.data) group.fileBase = structuredClone(stored.data);
+		// A block that was in the file and is gone was removed elsewhere. While a change of ours is
+		// being saved, the write itself compares the two.
+		const removed = stored.absent && group.inFile && !group.syncPromise && !group.pending.length;
+		const fileData = stored.data ?? (removed ? {} : null);
+		if (fileData) {
+			group.fileBase = structuredClone(fileData);
+			group.inFile = !removed;
+		}
 		const local = baseFromSettings(
 			record.store.settings,
 			record.baseSnapshot,
 			this.globalStore.settings.paletteTemplateId,
 		);
-		const hydrated = mergeStudioBase(record.baseSnapshot, local, stored.data ?? group.base ?? fallback).block;
+		const hydrated = mergeStudioBase(record.baseSnapshot, local, fileData ?? group.base ?? fallback).block;
 		this.publishBase(group, hydrated, record);
 	}
 
@@ -409,6 +418,7 @@ export class BaseVisualStoreRepository {
 		const group: BaseStoreGroup = {
 			base: structuredClone(initial),
 			fileBase: structuredClone(initial),
+			inFile: false,
 			records: new Set(),
 			pending: [],
 			syncPromise: null,
@@ -471,6 +481,7 @@ export class BaseVisualStoreRepository {
 				continue;
 			}
 			group.fileBase = structuredClone(persisted);
+			group.inFile = true;
 			// The file now holds this change; changes still queued are shown on top of it.
 			if (!group.pending.length) this.publishBase(group, persisted);
 		}
@@ -501,9 +512,11 @@ export class BaseVisualStoreRepository {
 	/** The Base's block in the file, and the options its select columns declare (for their labels). */
 	private async readBaseData(file: TFile | null): Promise<{
 		data: StudioBase | null;
+		/** The file was read, and holds no block. False when it could not be read. */
+		absent: boolean;
 		declared: Record<string, StudioOption[]>;
 	}> {
-		const none = { data: null, declared: {} };
+		const none = { data: null, absent: false, declared: {} };
 		if (!file || !this.app.vault?.cachedRead) return none;
 		try {
 			const parsed = parseYaml(await this.app.vault.cachedRead(file)) as Record<string, unknown> | null;
@@ -517,7 +530,7 @@ export class BaseVisualStoreRepository {
 				if (!isRecord(property) || !isOptionType(property.type)) continue;
 				declared[propertyId] = mergeDeclaredOptions(studioOptions(property), declared[propertyId] ?? []);
 			}
-			return { data: saved ? data : null, declared };
+			return { data: saved ? data : null, absent: !saved, declared };
 		} catch {
 			return none;
 		}
