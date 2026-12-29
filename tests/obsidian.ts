@@ -32,6 +32,21 @@ export class TFile {
 	parent: { path: string } | null = null;
 }
 
+export class TFolder {
+	path = '';
+}
+
+export class FileView {
+	readonly containerEl = document.createElement('div');
+	file: TFile | null = null;
+}
+
+export class TextFileView extends FileView {
+	async save(): Promise<void> {}
+}
+
+export const Platform = { isMobile: false };
+
 export abstract class AbstractInputSuggest<T> {
 	limit = 100;
 	private container: HTMLElement | null = null;

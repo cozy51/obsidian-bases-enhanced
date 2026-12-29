@@ -1,14 +1,15 @@
-import { Notice, Plugin, type EventRef, type TFile } from 'obsidian';
+import { Notice, Plugin, TFolder, type EventRef, type TFile } from 'obsidian';
 import type { BaseController, BaseViewConfig } from './compatibility/base-controller';
 import {
 	findNativeTableView,
 	getNativeColumnAppearance,
 	getNativeViewConfig,
 } from './compatibility/native-table-view';
-import { disablePlugin, isPluginEnabled } from './compatibility/other-plugins';
+import { disablePlugin, isPluginEnabled, redrawViews } from './compatibility/other-plugins';
 import { t } from './i18n';
-import { SOURCE_NAMES, UTILITIES_ID, VISUALS_ID, type SourceId } from './migration/merge';
+import { SELECTORS_ID, SOURCE_NAMES, UTILITIES_ID, VISUALS_ID, type ConflictId } from './migration/merge';
 import { ApplyToBases, hasSharedVisuals, type ApplyPlan } from './migration/apply-to-bases';
+import { SelectorMigration, type SelectorScope } from './migration/custom-selectors';
 import { Migration, type MigrationResult } from './migration/migration';
 import { BaseVisualStoreRepository } from './settings/base-visual-store';
 import {
@@ -24,6 +25,9 @@ import { SettingsStore } from './settings/settings-store';
 import { BasesEnhancedSettingTab } from './settings/settings-tab';
 import { BasesVisualsModal, type ManagerSection } from './ui/visuals-manager';
 import { BaseViewManager } from './utilities/base-view-manager';
+import { DefinitionActions } from './utilities/property-select/definition-actions';
+import { renameFolder } from './utilities/property-select/definitions';
+import { PropertySelect } from './utilities/property-select/property-select';
 import type { ColumnLayoutHost } from './visuals/alignment/column-layout-view';
 import { ColorPopover } from './visuals/colors/color-popover';
 import { ColumnPillPopover } from './visuals/pills/column-pill-popover';
@@ -31,10 +35,12 @@ import { RowHeightManager } from './visuals/row-height/row-height-manager';
 import type { LayoutControls } from './visuals/row-height/view-layout-section';
 import { PillEnhancer } from './visuals/table-enhancer';
 
-const CONFLICTS: readonly SourceId[] = [VISUALS_ID, UTILITIES_ID];
+const CONFLICTS: readonly ConflictId[] = [VISUALS_ID, UTILITIES_ID, SELECTORS_ID];
 
 export default class BasesEnhancedPlugin extends Plugin {
 	migration!: Migration;
+	selectorMigration!: SelectorMigration;
+	selectActions!: DefinitionActions;
 	private applying!: ApplyToBases;
 	private visuals!: SettingsStore;
 	private enhanced!: EnhancedSettingsStore;
@@ -44,6 +50,7 @@ export default class BasesEnhancedPlugin extends Plugin {
 	private enhancer!: PillEnhancer;
 	private rowHeights!: RowHeightManager;
 	private baseViews!: BaseViewManager;
+	private selects!: PropertySelect;
 	/** What data.json held, for the fields this version does not know. */
 	private stored: Record<string, unknown> = {};
 	private writes: Promise<void> = Promise.resolve();
@@ -51,7 +58,7 @@ export default class BasesEnhancedPlugin extends Plugin {
 	private flags: FeatureFlags | null = null;
 	private visualsRunning = false;
 	private utilitiesRunning = false;
-	private readonly warned = new Set<SourceId>();
+	private readonly warned = new Set<ConflictId>();
 
 	async onload(): Promise<void> {
 		const raw: unknown = await this.loadData();
@@ -73,6 +80,8 @@ export default class BasesEnhancedPlugin extends Plugin {
 		this.enhanced = new EnhancedSettingsStore(normalizeEnhancedSettings(this.stored.enhanced), () =>
 			this.save().catch(() => void new Notice(t('store.saveFailed'))));
 		this.migration = this.createMigration();
+		this.selectorMigration = this.createSelectorMigration();
+		this.selectActions = new DefinitionActions(this.app, this.enhanced);
 		this.applying = new ApplyToBases(this.app, this.pluginFolder(), () => this.visuals.settings);
 		this.createFeatures();
 		this.addSettingTab(new BasesEnhancedSettingTab(this.app, this, this.enhanced));
@@ -90,6 +99,13 @@ export default class BasesEnhancedPlugin extends Plugin {
 			if (!this.active) return;
 			this.syncRunning();
 			this.registerEvent(this.app.workspace.on('layout-change', () => this.syncRunning()));
+			// The choices of a folder stay with it, also while the feature is off.
+			this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
+				if (!(file instanceof TFolder)) return;
+				const { selectProperties } = this.enhanced.settings;
+				const renamed = renameFolder(selectProperties, oldPath, file.path);
+				if (renamed !== selectProperties) this.enhanced.update({ selectProperties: [...renamed] });
+			}));
 			if (isFirstStart) void this.offerMigration();
 		});
 	}
@@ -100,6 +116,7 @@ export default class BasesEnhancedPlugin extends Plugin {
 		this.enhancer.stop();
 		this.rowHeights.detachAll();
 		this.baseViews.stop();
+		this.selects.stop();
 		this.popover.close();
 		this.columnPopover.close();
 		// Obsidian's unload hook cannot wait; the retained stores own the final queued writes.
@@ -115,14 +132,16 @@ export default class BasesEnhancedPlugin extends Plugin {
 	}
 
 	/** The plugins this one replaces that are turned on now. */
-	conflictingPlugins(): SourceId[] {
+	conflictingPlugins(): ConflictId[] {
 		return CONFLICTS.filter((id) => isPluginEnabled(this.app, id));
 	}
 
 	/** Only on the user's request. The other plugin's files stay where they are. */
-	async disableConflicting(id: SourceId): Promise<void> {
+	async disableConflicting(id: ConflictId): Promise<void> {
 		try {
 			await disablePlugin(this.app, id);
+			// It leaves its lists in the open tables and notes.
+			if (id === SELECTORS_ID && !isPluginEnabled(this.app, id)) await redrawViews(this.app);
 		} catch {
 			new Notice(t('conflict.disableFailed', { name: SOURCE_NAMES[id] }));
 		}
@@ -142,6 +161,20 @@ export default class BasesEnhancedPlugin extends Plugin {
 			: t(`migration.${outcome.status}`)}`);
 		if (result.backup) lines.push(t('migration.backup', { path: result.backup }));
 		return lines.join('\n');
+	}
+
+	async runSelectorMigration(names: string[], scope: SelectorScope): Promise<string> {
+		try {
+			const { added, kept, backup } = await this.selectorMigration.run(names, scope);
+			const lines = [added ? t('selectors.migrated', { count: added }) : t('migration.unchanged')];
+			if (kept) lines.push(t('selectors.kept', { count: kept }));
+			if (added && isPluginEnabled(this.app, SELECTORS_ID)) lines.push(t('selectors.next'));
+			if (backup) lines.push(t('migration.backup', { path: backup }));
+			return lines.join('\n');
+		} catch (error) {
+			console.error('Bases Enhanced: the choices were not migrated.', error);
+			return t('migration.failed');
+		}
 	}
 
 	/** Not while Bases Visuals is on: both would write to the same Bases. */
@@ -167,7 +200,8 @@ export default class BasesEnhancedPlugin extends Plugin {
 	}
 
 	private async offerMigration(): Promise<void> {
-		const sources = await this.migration.detect();
+		const [sources, selectors] = await Promise.all([this.migration.detect(), this.selectorMigration.detect()]);
+		if (selectors.status === 'found' && selectors.selectors.length) new Notice(t('selectors.offer'), 15000);
 		if (sources.some((source) => source.status === 'found')) new Notice(t('migration.offer'), 15000);
 	}
 
@@ -197,6 +231,14 @@ export default class BasesEnhancedPlugin extends Plugin {
 			if (utilities) this.baseViews.start(register);
 			else this.baseViews.stop();
 		}
+		this.syncSelects(conflicts);
+	}
+
+	private syncSelects(conflicts = this.conflictingPlugins()): void {
+		if (!this.active) return;
+		if (this.enhanced.isEnabled('propertySelect') && !conflicts.includes(SELECTORS_ID)) {
+			this.selects.start((eventRef) => this.registerEvent(eventRef));
+		} else this.selects.stop();
 	}
 
 	private createFeatures(): void {
@@ -255,6 +297,7 @@ export default class BasesEnhancedPlugin extends Plugin {
 			{ isEnabled, rowHeights: this.rowHeights, layoutControls: controls },
 		);
 		this.baseViews = new BaseViewManager(this.app, this.enhanced, (menu, root, propertyId) => {
+			this.selectActions.addHeaderItems(menu, propertyId, this.resultPaths(root));
 			if (!this.visualsRunning || !['alignment', 'textWrap', 'pillWrap'].some((feature) => isEnabled(feature as keyof FeatureFlags))) return;
 			const scope = this.enhancer.scopeOf(root);
 			if (!scope || !getNativeViewConfig(this.app, scope)) return;
@@ -264,11 +307,13 @@ export default class BasesEnhancedPlugin extends Plugin {
 				.setSection('view')
 				.onClick(() => openManager([propertyId], scope, 'column-layout', propertyId)));
 		});
+		this.selects = new PropertySelect(this.app, this.enhanced);
 		this.flags = this.enhanced.settings.features;
 		this.register(this.enhanced.subscribe(() => {
 			const { features } = this.enhanced.settings;
 			if (features === this.flags) return;
 			this.flags = features;
+			if (this.app.workspace.layoutReady) this.syncSelects();
 			if (this.visualsRunning) this.enhancer.restart();
 		}));
 	}
@@ -278,6 +323,12 @@ export default class BasesEnhancedPlugin extends Plugin {
 		const controller = this.baseViews.forScope(scope)?.controller;
 		const views = controller?.query?.views?.filter((view) => view.type === 'table') ?? [];
 		return current && !views.includes(current) ? [current, ...views] : views;
+	}
+
+	/** The notes of a Base, on all of its pages. */
+	private resultPaths(root: HTMLElement): string[] {
+		const results = this.baseViews.forScope(root)?.controller?.results;
+		return results instanceof Map ? [...results.values()].flatMap(({ file }) => file?.path ?? []) : [];
 	}
 
 	private pluginFolder(): string {
@@ -292,6 +343,18 @@ export default class BasesEnhancedPlugin extends Plugin {
 			enhanced: () => this.enhanced.settings,
 			save: async (visuals, enhanced: EnhancedSettings) => {
 				if (visuals) this.visuals.replace(visuals);
+				this.enhanced.update(enhanced);
+				await this.save();
+			},
+		});
+	}
+
+	private createSelectorMigration(): SelectorMigration {
+		return new SelectorMigration(this.app, {
+			folder: this.pluginFolder(),
+			currentText: () => JSON.stringify(this.data(), null, 2),
+			enhanced: () => this.enhanced.settings,
+			save: async (enhanced) => {
 				this.enhanced.update(enhanced);
 				await this.save();
 			},

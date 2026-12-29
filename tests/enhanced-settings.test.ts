@@ -15,6 +15,7 @@ import {
 	setRowHeight,
 	VIEW_KEY,
 } from '../src/settings/view-settings';
+import { createDefinition } from '../src/utilities/property-select/definitions';
 import { applyColumnLayout, clearColumnLayout } from '../src/visuals/column-layout';
 
 function config(block?: unknown) {
@@ -50,6 +51,24 @@ describe('plugin settings', () => {
 		stop();
 		store.setFeature('textWrap', true);
 		expect(listener).toHaveBeenCalledOnce();
+	});
+});
+
+describe('the choices of properties', () => {
+	it('are saved, changed and removed, and stay in data.json', () => {
+		const save = vi.fn();
+		const store = new EnhancedSettingsStore(defaultEnhancedSettings(), save);
+		const first = createDefinition({ property: 'a', options: ['1'] });
+		const second = createDefinition({ property: 'b', folder: 'B' });
+		store.saveSelectDefinition(first);
+		store.saveSelectDefinition(second);
+		store.saveSelectDefinition({ ...first, options: ['2'] });
+		expect(store.settings.selectProperties.map(({ options }) => options)).toEqual([['2'], []]);
+		const stored = JSON.parse(JSON.stringify(serializeEnhancedSettings(store.settings))) as unknown;
+		expect(normalizeEnhancedSettings(stored).selectProperties).toEqual(store.settings.selectProperties);
+		store.removeSelectDefinition(first.id);
+		expect(store.settings.selectProperties).toEqual([second]);
+		expect(save).toHaveBeenCalledTimes(4);
 	});
 });
 

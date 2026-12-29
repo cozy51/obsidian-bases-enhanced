@@ -3638,6 +3638,97 @@ button.bpc-width-preset {
 	margin-top: var(--size-4-2);
 }
 
+/* The list of choices. Colours come from Obsidian's own suggestions; a table cell gets no style at all. */
+.be-select-menu.suggestion-container {
+	position: fixed;
+	z-index: var(--layer-popover);
+	display: flex;
+	width: max-content;
+	max-width: min(360px, calc(100vw - var(--size-4-4)));
+	margin: 0;
+}
+
+.be-select-menu .be-select-menu__search {
+	flex: none;
+	padding: var(--size-2-3);
+	border-bottom: var(--border-width) solid var(--background-modifier-border);
+}
+
+.be-select-menu .be-select-menu__search input[type='text'] {
+	width: 100%;
+}
+
+.be-select-menu .be-select-menu__list {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+}
+
+.be-select-menu .be-select-menu__item {
+	display: flex;
+	align-items: baseline;
+	gap: var(--size-2-3);
+	padding: var(--size-2-2) var(--size-4-2);
+	font-size: var(--font-ui-small);
+}
+
+.be-select-menu .be-select-menu__mark {
+	flex: 0 0 var(--icon-xs);
+	align-self: center;
+	display: flex;
+	--icon-size: var(--icon-xs);
+}
+
+.be-select-menu .be-select-menu__text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.be-select-menu .be-select-menu__note,
+.be-select-menu .be-select-menu__item.mod-empty .be-select-menu__text {
+	opacity: 0.75;
+}
+
+.be-select-menu .be-select-menu__note {
+	flex: none;
+	font-size: var(--font-ui-smaller);
+}
+
+.be-select-menu .be-select-menu__none {
+	padding: var(--size-2-3) var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.be-options__row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-1);
+	margin-bottom: var(--size-2-1);
+}
+
+.be-options__row input[type='text'] {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.be-options__text {
+	width: 100%;
+	resize: vertical;
+}
+
+.be-options__message {
+	min-height: 1.5em;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.be-select-error {
+	color: var(--text-error);
+	font-size: var(--font-ui-small);
+}
+
 /* Settings. */
 .be-setting-warning .setting-item-name {
 	color: var(--text-warning);

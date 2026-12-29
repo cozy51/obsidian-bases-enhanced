@@ -1,9 +1,9 @@
 // Checks the built plugin in a real Obsidian. See harness.mjs for what it needs.
-//   node tests/app/check.mjs <layout|search|data|large|embed>   (one or more; all when left out)
+//   node tests/app/check.mjs <layout|search|data|large|embed|select|selectForm|selectors>   (one or more; all when left out)
 import path from 'node:path';
 import process from 'node:process';
 import { launch } from './harness.mjs';
-import { base, notes } from './fixtures.mjs';
+import { base, notes, selectData, selectFiles } from './fixtures.mjs';
 
 const results = [];
 const wait = (page, ms) => page.waitForTimeout(ms);
@@ -389,7 +389,8 @@ const scenarios = {
 	},
 
 	async large() {
-		const app = await launch({ files: { ...notes(3000), '一覧.base': base({ view: allWrapped, root: wrapPills }), '標準.base': base() } });
+		const app = await launch({ files: { ...notes(3000), '一覧.base': base({ view: allWrapped, root: wrapPills }), '標準.base': base() },
+			pluginData: { 'bases-enhanced': { version: 1, enhanced: { selectProperties: ['分類', 'SEV', '状態'].map((property) => ({ id: property, property, folder: null, options: ['1', '2', '3'] })) } } } });
 		const { page } = app;
 		try {
 			const scroll = () => page.evaluate(async () => {
@@ -429,6 +430,10 @@ const scenarios = {
 			await page.evaluate(() => { const view = document.querySelector('.bases-view'); view.scrollTop = view.scrollHeight; });
 			await wait(page, 500);
 			check('3000件: 最後の行まで表示', (await names(page)).includes('3000'), (await names(page)).slice(-3));
+			await cell(page, '3000', 'note.SEV').click();
+			await page.locator('.be-select-menu__item', { hasText: /^3$/ }).click();
+			await wait(page, 900);
+			check('3000件: 最後の行でも選択肢から保存', (await page.evaluate(() => window.app.vault.getMarkdownFiles().find((file) => file.basename === '3000').path).then((file) => app.read(file))).includes('SEV: 3\n'));
 			check('エラーなし', !app.errors.length, app.errors);
 		} finally { await app.close(); }
 	},
@@ -481,7 +486,451 @@ const scenarios = {
 			check('エラーなし', !app.errors.length, app.errors);
 		} finally { await app.close(); }
 	},
+
+	async select() {
+		const app = await launch({ files: selectFiles(), dark: process.env.DARK === '1', pluginData: { 'bases-enhanced': selectData } });
+		const { page } = app;
+		const native = { width: 0 };
+		try {
+			if (process.env.BODY_CLASS) await page.evaluate((name) => document.body.classList.add(name), process.env.BODY_CLASS);
+			await open(page, '全体.base');
+			await page.mouse.move(5, 5);
+			const plugin = (on) => page.evaluate((value) => window.app.plugins.plugins['bases-enhanced'].enhanced.setFeature('propertySelect', value), on);
+			// The cells, with the feature and without it: the same elements with the same look.
+			const looks = () => page.evaluate(() => [...document.querySelectorAll('.bases-tbody .bases-td, .bases-tbody .bases-td *')].map((element) => {
+				const style = getComputedStyle(element);
+				const box = element.getBoundingClientRect();
+				return [element.className, element.getAttribute('style'), style.backgroundColor, style.color, style.boxShadow, style.borderRadius, style.borderBottom, style.cursor, box.x, box.y, box.width, box.height].join('|');
+			}).sort());
+			const withSelect = await looks();
+			await plugin(false);
+			await wait(page, 500);
+			const without = await looks();
+			await plugin(true);
+			await wait(page, 500);
+			native.width = without.length;
+			check('何も操作していないセルは標準と同じ要素・外観', withSelect.length > 40 && JSON.stringify(withSelect) === JSON.stringify(without), withSelect.filter((item, index) => item !== without[index]).slice(0, 2));
+
+			// Each row has the choices of its note's folder, also for the same property name.
+			const lists = {};
+			for (const [note, expected] of [
+				['m1', ['SRC系', 'HU300系', 'DX・IT・AI', 'その他']], ['t1', ['設計', '調査', '確認']], ['t2', ['設計', '調査', '確認']], ['x1', ['共通A', '共通B']],
+			]) {
+				await cell(page, note, 'note.category').click();
+				lists[note] = await choices(page);
+				check(`${note} の選択肢をすべて表示`, JSON.stringify(lists[note].options.filter((text) => expected.includes(text))) === JSON.stringify(expected) && lists[note].options.at(-1) === '未入力にする', lists[note]);
+				if (note === 'm1') {
+					check('現在の値にチェック', lists[note].checked.join() === 'HU300系', lists[note]);
+					// Themes may fade the colours of an item in and out.
+					await wait(page, 400);
+					const colors = await menuColors(page);
+					await page.locator('.be-select-menu__item').last().hover();
+					await wait(page, 400);
+					colors.push(...await menuColors(page));
+					check('メニューの文字色と背景色が異なる', colors.every(([text, back]) => text !== back), colors);
+					await shot(page, `select-menu${process.env.DARK === '1' ? '-dark' : ''}`);
+				}
+				await page.keyboard.press('Escape');
+				check(`${note}: Escで閉じる`, await page.locator('.be-select-menu').count() === 0);
+			}
+			await cell(page, 't2', 'note.category').click();
+			check('選択肢にない既存値も表示', (await choices(page)).checked.join() === '旧分類選択肢にない値', await choices(page));
+			await page.keyboard.press('Escape');
+			check('キャンセルでは何も変わらない', (await app.read('Tasks/sub/t2.md')).includes('category: 旧分類'));
+
+			// Choosing.
+			const before = await cell(page, 'm1', 'note.category').boundingBox();
+			await cell(page, 'm1', 'note.category').click();
+			await page.locator('.be-select-menu__item', { hasText: 'SRC系' }).click();
+			await wait(page, 700);
+			const mail = await app.read('Mail/m1.md');
+			check('選んだ値だけを保存', mail === selectFiles()['Mail/m1.md'].replace('HU300系', 'SRC系'), mail);
+			check('表に反映', (await cell(page, 'm1', 'note.category').innerText()).trim() === 'SRC系');
+			const after = await cell(page, 'm1', 'note.category').boundingBox();
+			check('選択の前後でセルの大きさは同じ', JSON.stringify(before) === JSON.stringify(after), { before, after });
+			check('条件付き書式が選んだ値に反応', await cell(page, 'm1', 'note.category').evaluate((element) => element.classList.contains('bpc-rule-cell')));
+			await page.keyboard.press('Control+z');
+			await wait(page, 700);
+			check('表の「元に戻す」で戻せる', (await app.read('Mail/m1.md')).includes('category: HU300系'), await app.read('Mail/m1.md'));
+
+			// Numbers, filtering, the keyboard, empty and other values.
+			await cell(page, 'f1', 'note.重要度').click();
+			check('数値の選択肢 1〜10', (await choices(page)).options.slice(0, 10).join() === '1,2,3,4,5,6,7,8,9,10', await choices(page));
+			await page.keyboard.type('１０');
+			check('入力で絞り込み(全角も可)', (await choices(page)).options.join() === '10', await choices(page));
+			await page.keyboard.press('Enter');
+			await wait(page, 600);
+			check('数値は数値のまま', /^重要度: 10$/m.test(await app.read('FMEA/f1.md')), await app.read('FMEA/f1.md'));
+			await page.keyboard.press('ArrowDown');
+			await page.keyboard.press('Enter');
+			await wait(page, 400);
+			check('表のキーボード操作からも開く', await page.locator('.be-select-menu').count() === 1 && await page.locator('.suggestion-container:not(.be-select-menu)').count() === 0);
+			await page.keyboard.press('ArrowDown');
+			await page.keyboard.press('Enter');
+			await wait(page, 600);
+			check('↑↓とEnterで選択', /^重要度: 3$/m.test(await app.read('FMEA/f2.md')), await app.read('FMEA/f2.md'));
+			await cell(page, 'f1', 'note.重要度').click();
+			await page.locator('.be-select-menu__item', { hasText: '未入力にする' }).click();
+			await wait(page, 600);
+			check('未入力にできる', /^重要度:\s*$/m.test(await app.read('FMEA/f1.md')), await app.read('FMEA/f1.md'));
+			await cell(page, 'f1', 'note.重要度').click();
+			await page.locator('.be-select-menu__item', { hasText: /^7$/ }).click();
+			await wait(page, 600);
+			check('未入力の数値プロパティも数値で保存', /^重要度: 7$/m.test(await app.read('FMEA/f1.md')), await app.read('FMEA/f1.md'));
+			await cell(page, 't1', 'note.category').click();
+			await page.keyboard.type('自由入力');
+			check('許可していない値は候補に出ない', (await choices(page)).options.length === 0, await choices(page));
+			await page.keyboard.press('Escape');
+			await cell(page, 't1', 'note.担当').click();
+			await page.keyboard.type('新しい人');
+			await page.keyboard.press('Enter');
+			await wait(page, 600);
+			check('許可した場合は選択肢以外も保存', (await app.read('Tasks/t1.md')).includes('担当: 新しい人'), await app.read('Tasks/t1.md'));
+
+			// A list keeps its other items, and stays open for the next one.
+			await cell(page, 't1', 'note.工程').click();
+			await page.locator('.be-select-menu__item', { hasText: '検査' }).click();
+			await page.locator('.be-select-menu__item', { hasText: '組立' }).click();
+			check('リストは続けて選べる', (await choices(page)).checked.join() === '特注選択肢にない値,検査', await choices(page));
+			await page.keyboard.press('Escape');
+			await wait(page, 600);
+			check('リスト型のまま保存', /工程:\n\s+- 特注\n\s+- 検査\n/.test(await app.read('Tasks/t1.md')), await app.read('Tasks/t1.md'));
+
+			// Closing, and cells without choices.
+			await cell(page, 'm1', 'note.category').click();
+			await cell(page, 'm1', 'note.category').click();
+			check('同じセルの再クリックで閉じる', await page.locator('.be-select-menu').count() === 0);
+			await cell(page, 'm1', 'note.category').click();
+			await page.locator('.bases-toolbar').first().click({ position: { x: 500, y: 8 } });
+			check('メニュー外のクリックで閉じる', await page.locator('.be-select-menu').count() === 0);
+			await cell(page, 'm1', 'note.メモ').click();
+			await wait(page, 200);
+			check('選択式ではないセルは標準の編集', await page.locator('.be-select-menu').count() === 0 && await page.evaluate(() => document.activeElement.isContentEditable));
+			await page.keyboard.press('Escape');
+			await shot(page, `select-table${process.env.DARK === '1' ? '-dark' : ''}`);
+
+			// The properties of a note, at its top and in the pane.
+			await page.evaluate(async () => {
+				await window.app.workspace.getLeaf().openFile(window.app.vault.getFileByPath('Mail/m2.md'));
+				const leaf = window.app.workspace.getLeavesOfType('file-properties')[0] ?? window.app.workspace.getRightLeaf(false);
+				await leaf.setViewState({ type: 'file-properties', active: false });
+				await window.app.workspace.revealLeaf(leaf);
+			});
+			await wait(page, 1000);
+			const top = page.locator('.workspace-leaf-content[data-type="markdown"] .metadata-property[data-property-key="category"] .metadata-property-value');
+			const side = page.locator('.workspace-leaf-content[data-type="file-properties"] .metadata-property[data-property-key="category"] .metadata-property-value');
+			await top.click();
+			check('ノート上部のプロパティに同じ選択肢', (await choices(page)).options.slice(0, 4).join() === 'SRC系,HU300系,DX・IT・AI,その他', await choices(page));
+			await shot(page, 'select-note');
+			await page.locator('.be-select-menu__item', { hasText: 'その他' }).click();
+			await wait(page, 800);
+			check('ノートと両方の画面に反映', (await app.read('Mail/m2.md')).includes('category: その他') && (await top.innerText()).trim() === 'その他' && (await side.innerText()).trim() === 'その他', [await top.innerText(), await side.innerText()]);
+			await side.click();
+			await page.locator('.be-select-menu__item', { hasText: 'SRC系' }).click();
+			await wait(page, 800);
+			check('ファイルプロパティ画面からも変更', (await app.read('Mail/m2.md')).includes('category: SRC系') && (await top.innerText()).trim() === 'SRC系');
+			await top.locator('xpath=..').focus();
+			await page.keyboard.press('Enter');
+			await wait(page, 300);
+			check('プロパティのキーボード操作からも開く', await page.locator('.be-select-menu').count() === 1 && await page.locator('.suggestion-container:not(.be-select-menu)').count() === 0);
+			await page.keyboard.press('Escape');
+			// What is typed in the note just before is not lost.
+			await page.evaluate(() => {
+				const { editor } = window.app.workspace.getLeavesOfType('markdown')[0].view;
+				editor.replaceRange('直前の入力', { line: editor.lastLine(), ch: 0 });
+			});
+			await top.click();
+			await page.locator('.be-select-menu__item', { hasText: 'HU300系' }).click();
+			await wait(page, 2500);
+			const typed = await app.read('Mail/m2.md');
+			check('直前に入力した本文と値の両方を保存', typed.includes('直前の入力') && typed.includes('category: HU300系'), typed);
+			const hidden = page.locator('.workspace-leaf-content[data-type="markdown"] .metadata-property[data-property-key="担当"] .metadata-property-value');
+			await hidden.click();
+			await wait(page, 200);
+			check('ノートへの適用をオフにした設定は標準のまま', await page.locator('.be-select-menu').count() === 0);
+			await page.keyboard.press('Escape');
+
+			// A Base inside a note.
+			await page.evaluate(async () => {
+				await window.app.workspace.getLeaf().openFile(window.app.vault.getFileByPath('埋め込み.md'), { state: { mode: 'preview' } });
+			});
+			await page.waitForSelector('.bases-embed .bases-tbody .bases-tr');
+			await wait(page, 1200);
+			await cell(page, 'm3', 'note.category').click();
+			await page.locator('.be-select-menu__item', { hasText: 'DX・IT・AI' }).click();
+			await wait(page, 700);
+			check('埋め込みのBaseでも選択', (await app.read('Mail/m3.md')).includes('category: DX・IT・AI'), await app.read('Mail/m3.md'));
+
+			// Search, order, pages, wrapping and automatic height together.
+			await open(page, '併用.base');
+			check('折り返し・自動調整と併用しても欠け・重なりなし', !(await badRows(page)).length, await badRows(page));
+			await cell(page, 'm4', 'note.category').click();
+			const longValue = 'とても長い選択肢の名前を全文折り返しと行の高さの自動調整で最後まで表示できることを確認するための値';
+			check('列の種類に関係なく開く', (await choices(page)).options.includes('SRC系'));
+			await page.keyboard.press('Escape');
+			await page.evaluate((value) => {
+				const { enhanced } = window.app.plugins.plugins['bases-enhanced'];
+				const definition = enhanced.settings.selectProperties.find(({ folder }) => folder === 'Mail');
+				enhanced.saveSelectDefinition({ ...definition, options: [...definition.options, value] });
+			}, longValue);
+			const heightOf = () => cell(page, 'm4', 'note.category').evaluate((element) => element.offsetHeight);
+			const low = await heightOf();
+			await cell(page, 'm4', 'note.category').click();
+			await page.locator('.be-select-menu__item', { hasText: 'とても長い' }).click();
+			await wait(page, 900);
+			check('長い値を選ぶと行が高くなる', await heightOf() > low && !(await badRows(page)).length, { low, now: await heightOf(), bad: await badRows(page) });
+			await page.locator('.be-pagination__button').last().click().catch(() => undefined);
+			await wait(page, 600);
+			const second = (await names(page))[0];
+			await cell(page, second, 'note.category').click();
+			check('2ページ目でも正しいノートの選択肢', (await choices(page)).options.length > 1, second);
+			await page.locator('.be-select-menu__item', { hasText: 'その他' }).click();
+			await wait(page, 700);
+			check('2ページ目の変更を正しいノートに保存', (await app.read(`Mail/${second}.md`)).includes('category: その他'), second);
+
+			// A folder that is renamed keeps its choices.
+			await page.evaluate(() => window.app.fileManager.renameFile(window.app.vault.getFolderByPath('Mail'), '受信メール'));
+			await wait(page, 900);
+			await open(page, '全体.base');
+			await cell(page, 'm1', 'note.category').click();
+			check('フォルダ名を変更しても選択肢を維持', (await choices(page)).options.includes('SRC系'), await choices(page));
+
+			// Off at once, with the list open; on again without doing it twice.
+			await plugin(false);
+			check('機能を無効にするとメニューも消える', await page.locator('.be-select-menu').count() === 0);
+			await cell(page, 'm1', 'note.category').click();
+			await wait(page, 200);
+			check('無効にした直後は標準の編集', await page.locator('.be-select-menu').count() === 0 && await page.evaluate(() => document.activeElement.isContentEditable));
+			await page.keyboard.press('Escape');
+			await plugin(true);
+			for (let count = 0; count < 3; count += 1) {
+				await page.evaluate(async () => {
+					await window.app.plugins.disablePlugin('bases-enhanced');
+					await window.app.plugins.enablePlugin('bases-enhanced');
+				});
+			}
+			await wait(page, 900);
+			await cell(page, 'm1', 'note.category').click();
+			check('プラグインの再有効化後もメニューは1つ', await page.locator('.be-select-menu').count() === 1);
+			await page.evaluate(() => window.app.plugins.disablePlugin('bases-enhanced'));
+			await wait(page, 400);
+			check('プラグイン無効化で何も残らない', await page.locator('[class*="be-select"]').count() === 0);
+			await cell(page, 'm1', 'note.category').click();
+			await wait(page, 200);
+			check('プラグイン無効化の直後は標準の編集', await page.evaluate(() => document.activeElement.isContentEditable));
+			check('エラーなし', !app.errors.length, app.errors);
+		} finally { await app.close(); }
+	},
+
+	/** A window of its own, and places where Obsidian's own editing stays. */
+	async selectPlaces() {
+		const files = selectFiles();
+		files['図.canvas'] = JSON.stringify({ nodes: [
+			{ id: 'base', type: 'file', file: '全体.base', x: 0, y: 0, width: 900, height: 500 },
+		], edges: [] });
+		const app = await launch({ files, pluginData: { 'bases-enhanced': selectData } });
+		const { page } = app;
+		try {
+			await open(page, '全体.base');
+			const opened = page.context().waitForEvent('page', { timeout: 8000 });
+			await page.evaluate(async () => {
+				await window.app.workspace.openPopoutLeaf().openFile(window.app.vault.getFileByPath('Mail.base'));
+			});
+			const other = await opened;
+			await other.waitForSelector('.bases-tbody .bases-tr');
+			await wait(other, 900);
+			await cell(other, 'm1', 'note.category').click();
+			check('別ウィンドウの表でも選択肢を表示', (await choices(other)).options.includes('SRC系') && await page.locator('.be-select-menu').count() === 0);
+			await other.locator('.be-select-menu__item', { hasText: 'SRC系' }).click();
+			await wait(page, 900);
+			check('別ウィンドウから保存し、元のウィンドウにも反映', (await app.read('Mail/m1.md')).includes('category: SRC系') && (await cell(page, 'm1', 'note.category').innerText()).trim() === 'SRC系');
+			await cell(other, 'm2', 'note.category').click();
+			await page.evaluate(() => window.app.plugins.plugins['bases-enhanced'].enhanced.setFeature('propertySelect', false));
+			await wait(other, 300);
+			check('無効にすると別ウィンドウのメニューも消える', await other.locator('.be-select-menu').count() === 0);
+			await cell(other, 'm1', 'note.category').click();
+			await wait(other, 200);
+			check('別ウィンドウも標準の編集に戻る', await other.locator('.be-select-menu').count() === 0 && await other.evaluate(() => document.activeElement.isContentEditable));
+			await other.keyboard.press('Escape');
+			await page.evaluate(() => window.app.plugins.plugins['bases-enhanced'].enhanced.setFeature('propertySelect', true));
+			await other.close();
+			await wait(page, 600);
+			await cell(page, 'm2', 'note.category').click();
+			check('別ウィンドウを閉じた後も使える', await page.locator('.be-select-menu').count() === 1);
+			await page.keyboard.press('Escape');
+
+			await page.evaluate(async () => {
+				await window.app.workspace.getLeaf().openFile(window.app.vault.getFileByPath('図.canvas'));
+			});
+			await page.waitForSelector('.canvas-node .bases-tbody .bases-tr', { timeout: 8000 });
+			await wait(page, 1000);
+			// The first click selects the card, the next one goes to what is in it.
+			await page.locator('.canvas-node').first().dblclick({ position: { x: 700, y: 440 } });
+			await wait(page, 600);
+			await cell(page, 'm2', 'note.category').click();
+			await wait(page, 400);
+			check('キャンバス内のBaseでも選択肢を表示', (await choices(page)).options.includes('SRC系'));
+			await page.locator('.be-select-menu__item', { hasText: 'その他' }).click();
+			await wait(page, 800);
+			check('キャンバス内のBaseから保存', (await app.read('Mail/m2.md')).includes('category: その他'));
+			check('エラーなし', !app.errors.length, app.errors);
+		} finally { await app.close(); }
+	},
+
+	async selectForm() {
+		const app = await launch({ files: selectFiles() });
+		const { page } = app;
+		const stored = () => page.evaluate(() => window.app.plugins.plugins['bases-enhanced'].enhanced.settings.selectProperties);
+		const headerMenu = async (name) => {
+			await page.locator('.bases-thead .bases-td', { hasText: name }).first().click({ button: 'right' });
+			await wait(page, 400);
+			return page.$$eval('.menu .menu-item-title', (items) => items.map((item) => item.textContent));
+		};
+		const pick = (title) => page.locator('.menu .menu-item', { hasText: title }).click();
+		try {
+			await open(page, 'Mail.base');
+			const first = await headerMenu('category');
+			check('見出しのメニューに「設定」だけを追加', first.filter((title) => title.includes('選択')).join() === '選択式プロパティに設定…', first);
+			await pick('選択式プロパティに設定');
+			const form = page.locator('.be-select-modal');
+			await form.waitFor();
+			check('プロパティ名とフォルダを自動で入力', await form.locator('[data-be-field="property"]').inputValue() === 'category' && await form.locator('[data-be-field="folder"]').inputValue() === 'Mail');
+			await form.getByRole('button', { name: '既存の値を取り込む' }).click();
+			const options = () => form.locator('.be-options__row [data-part="text"]').evaluateAll((inputs) => inputs.map((input) => input.value));
+			check('既存の値を取り込む', (await options()).join() === 'HU300系,その他', await options());
+			await form.locator('[data-part="add"]').fill('SRC系');
+			await form.locator('[data-part="add"]').press('Enter');
+			await form.locator('[data-part="add"]').fill('SRC系');
+			await form.locator('[data-part="add"]').press('Enter');
+			check('重複は追加しない', (await options()).length === 3 && (await form.locator('.be-options__message').innerText()).includes('すでにあります'));
+			await form.locator('[data-part="add"]').fill('');
+			await form.getByRole('button', { name: '「SRC系」を上へ移動' }).click();
+			await form.getByRole('button', { name: '「SRC系」を上へ移動' }).click();
+			check('並べ替え', (await options()).join() === 'SRC系,HU300系,その他', await options());
+			await shot(page, 'select-form');
+			await form.getByRole('button', { name: '一括編集' }).click();
+			await form.locator('textarea').fill('SRC系\nHU300系\n\nSRC系\nDX・IT・AI\n');
+			await form.getByRole('button', { name: '一覧で編集' }).click();
+			check('1行1項目の一括編集', (await options()).join() === 'SRC系,HU300系,DX・IT・AI', await options());
+			await form.getByRole('button', { name: '保存' }).click();
+			const [saved] = await stored();
+			check('設定を保存', saved.property === 'category' && saved.folder === 'Mail' && saved.options.length === 3, saved);
+			await cell(page, 'm1', 'note.category').click();
+			check('保存するとすぐ使える', (await choices(page)).options.includes('DX・IT・AI'));
+			await page.keyboard.press('Escape');
+			const second = await headerMenu('category');
+			check('設定後は「編集」と「解除」', second.filter((title) => title.includes('選択')).join() === '選択肢を編集…,選択式プロパティを解除…', second);
+			await pick('選択肢を編集');
+			await form.waitFor();
+			await form.getByRole('button', { name: '「HU300系」を削除' }).click();
+			await form.getByRole('button', { name: '保存' }).click();
+			await wait(page, 400);
+			check('選択肢を削除しても既存の値は残る', (await app.read('Mail/m1.md')).includes('category: HU300系') && (await cell(page, 'm1', 'note.category').innerText()).trim() === 'HU300系');
+			await headerMenu('category');
+			await pick('選択式プロパティを解除');
+			await page.locator('.modal .mod-warning').click();
+			check('解除', !(await stored()).length);
+			await cell(page, 'm1', 'note.category').click();
+			await wait(page, 200);
+			check('解除後は標準の編集', await page.evaluate(() => document.activeElement.isContentEditable));
+			await page.keyboard.press('Escape');
+			const file = await headerMenu('name');
+			check('ノートのプロパティではない列には出さない', !file.some((title) => title.includes('選択式')), file);
+			await page.keyboard.press('Escape');
+
+			// The settings.
+			const settings = await openSettings(page);
+			await settings.getByText('選択式プロパティ', { exact: true }).first().scrollIntoViewIfNeeded();
+			await settings.locator('.setting-item-heading, .setting-group', { hasText: '登録したプロパティ' }).last().locator('.clickable-icon, button').first().click();
+			await wait(page, 500);
+			const holder = await form.count() ? page : settings;
+			const dialog = holder.locator('.be-select-modal');
+			await dialog.locator('[data-be-field="property"]').fill('重要');
+			await wait(holder, 300);
+			await holder.locator('.suggestion-item', { hasText: '重要度' }).click();
+			await dialog.locator('select').first().selectOption('folder');
+			await dialog.locator('[data-be-field="folder"]').fill('ない');
+			await dialog.locator('[data-part="add"]').fill('1');
+			await dialog.getByRole('button', { name: '保存' }).click();
+			check('存在しないフォルダは保存しない', (await dialog.locator('.be-select-error').innerText()).includes('見つかりません'));
+			await dialog.locator('[data-be-field="folder"]').fill('FM');
+			await wait(holder, 300);
+			await holder.locator('.suggestion-item', { hasText: 'FMEA' }).click();
+			await dialog.getByRole('button', { name: '保存' }).click();
+			await wait(page, 500);
+			const [made] = await stored();
+			check('設定画面から候補を選んで追加', made?.property === '重要度' && made.folder === 'FMEA' && made.options.join() === '1', made);
+			check('設定画面に一覧を表示', (await settings.locator('body').innerText()).includes('重要度 — FMEA(サブフォルダを含む)'));
+			await settings.getByText('重要度 — FMEA').scrollIntoViewIfNeeded();
+			await shot(settings, 'select-settings');
+			check('エラーなし', !app.errors.length, app.errors);
+		} finally { await app.close(); }
+	},
+
+	/** CUSTOM_SELECTORS: a folder with the built Custom Selectors plugin. */
+	async selectors() {
+		const folder = process.env.CUSTOM_SELECTORS;
+		if (!folder) return console.log('SKIP  Custom Selectorsからの移行(CUSTOM_SELECTORS 未指定)');
+		const source = { selectors: [{ name: 'category', options: ['設計', '調査'], defaultFirst: true }, { name: 'selector.', options: [], defaultFirst: false }] };
+		const app = await launch({ files: selectFiles(), otherPlugins: [folder], pluginData: { 'custom-selectors': source } });
+		const { page } = app;
+		try {
+			await open(page, 'Tasks.base');
+			check('Custom Selectorsの要素が表にある(前提)', await page.locator('.custom-selectors-plugin-select').count() > 0);
+			check('競合を通知', (await page.locator('.notice').allInnerTexts()).some((text) => text.includes('Custom Selectors が有効')), await page.locator('.notice').allInnerTexts());
+			const original = await app.read('.obsidian/plugins/custom-selectors/data.json');
+			const settings = await openSettings(page);
+			await settings.getByRole('button', { name: '範囲を選ぶ' }).click();
+			await wait(page, 500);
+			const holder = await page.locator('.be-select-modal').count() ? page : settings;
+			const dialog = holder.locator('.be-select-modal');
+			await dialog.locator('select').first().selectOption('folder');
+			await dialog.locator('[data-be-field="folder"]').fill('Tas');
+			await wait(holder, 300);
+			await holder.locator('.suggestion-item', { hasText: /^Tasks$/ }).click();
+			await shot(holder, 'select-migration');
+			await dialog.getByRole('button', { name: '引き継ぐ' }).click();
+			await wait(page, 900);
+			const data = JSON.parse(await app.read('.obsidian/plugins/bases-enhanced/data.json')).enhanced;
+			check('範囲を指定して移行', data.selectProperties.length === 1 && data.selectProperties[0].folder === 'Tasks' && data.selectProperties[0].options.join() === '設計,調査', data);
+			check('移行前のバックアップ', (await app.read(`${data.migrations['custom-selectors'].backup}/custom-selectors.json`)) === original);
+			check('元の設定ファイルは無変更', await app.read('.obsidian/plugins/custom-selectors/data.json') === original);
+			check('結果を表示', (await settings.locator('body').innerText()).includes('1 件のプロパティの選択肢を引き継ぎました'));
+			await settings.getByRole('button', { name: 'Custom Selectors を無効にする' }).click();
+			await wait(page, 1500);
+			await page.evaluate(() => window.app.setting.close());
+			check('無効化すると表の残留要素も消える', await page.locator('.custom-selectors-plugin-select').count() === 0);
+			await cell(page, 't1', 'note.category').click();
+			check('再起動せずに引き継いだ選択肢を使える', (await choices(page)).options.slice(0, 2).join() === '設計,調査', await choices(page));
+			check('エラーなし', !app.errors.length, app.errors);
+		} finally { await app.close(); }
+	},
 };
+
+/** A cell of the row whose first column has this name. */
+function cell(page, note, property) {
+	return page.locator('.bases-tbody .bases-tr', { has: page.locator('.bases-td[data-property="file.name"]', { hasText: new RegExp(`^\\s*${note}\\s*$`) }) }).locator(`.bases-td[data-property="${property}"]`);
+}
+
+async function choices(page) {
+	return page.evaluate(() => {
+		const items = [...document.querySelectorAll('.be-select-menu [role="option"]')];
+		return {
+			options: items.map((item) => item.textContent),
+			checked: items.filter((item) => item.getAttribute('aria-selected') === 'true').map((item) => item.textContent),
+		};
+	});
+}
+
+/** Text and background of the highlighted item and of another one. */
+function menuColors(page) {
+	return page.evaluate(() => ['.is-selected', ':not(.is-selected)'].map((state) => {
+		const item = document.querySelector(`.be-select-menu__item${state}`);
+		let back = 'rgba(0, 0, 0, 0)';
+		for (let element = item; element && /^rgba\(.*, 0\)$/.test(back); element = element.parentElement) back = getComputedStyle(element).backgroundColor;
+		return [getComputedStyle(item.querySelector('.be-select-menu__text')).color, back];
+	}));
+}
 
 async function embedBad(page) {
 	return page.evaluate(() => [...document.querySelectorAll('.bases-tbody')].flatMap((body) => {
@@ -505,7 +954,7 @@ for (const name of chosen.length ? chosen : Object.keys(scenarios)) {
 	try {
 		await scenarios[name]();
 	} catch (error) {
-		check(`${name} を最後まで実行`, false, String(error).slice(0, 500));
+		check(`${name} を最後まで実行`, false, String(error).slice(0, 1500));
 	}
 }
 console.log(`\n${results.filter(Boolean).length} / ${results.length} passed`);
