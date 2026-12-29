@@ -52,6 +52,7 @@ describe('one value of a list', () => {
 	it('finds the notes with several values', () => {
 		const { app } = vault({ 'b.md': { Status: ['x', 'y'] }, 'a.md': { status: ['x', 'x'] }, 'c.md': { status: ['x', null] }, 'd.md': { status: 'x, y' }, 'e.md': { tags: 'p, q' }, 'f.md': {} });
 		expect(findSeveralValues(app, 'status').map(({ file, values }) => [file.path, values])).toEqual([['a.md', ['x', 'x']], ['b.md', ['x', 'y']]]);
+		expect(findSeveralValues(vault({ 'a.md': { status: [1, '2', true] } }).app, 'status')).toMatchObject([{ values: ['1', '2', 'true'], raw: [1, '2', true] }]);
 		expect(findSeveralValues(app, 'tags').map(({ values }) => values)).toEqual([['p', 'q']]);
 	});
 

@@ -57,6 +57,7 @@ function setup(definitions: SelectDefinition[], notes: Record<string, Record<str
 	propertyValue.addEventListener('click', native);
 
 	const app = {
+		vault: { getMarkdownFiles: () => files },
 		workspace: {
 			on: () => ({}),
 			getLeavesOfType: (kind: string) => kind === 'bases' ? [basesLeaf] : [],
@@ -280,6 +281,21 @@ describe('one value of a list', () => {
 		expect(test.notes['1.md']!.category).toEqual(['New']);
 		expect(test.store.settings.selectProperties[0]!.options).toEqual(['High', 'Low', 'その他', 'New']);
 		expect(menus()).toHaveLength(0);
+		test.select.stop();
+	});
+
+	it('keeps old and new choices of a note outside the folders with choices', async () => {
+		const test = open(['Old'], [define({ folder: 'A' })]);
+		type('New');
+		press('Enter');
+		await settle();
+		click(test.cell(0));
+		expect(labels()).toEqual(['Old', 'New', 'Clear value']);
+		await choose('Clear value');
+		click(test.cell(0));
+		expect(labels()).toEqual(['Old', 'New', 'Clear value']);
+		expect(test.store.settings.selectProperties).toHaveLength(2);
+		expect(test.store.settings.selectProperties[0]!.options).toEqual(['High', 'Low', 'その他']);
 		test.select.stop();
 	});
 

@@ -207,6 +207,12 @@ export class PropertySelect {
 		const single = isList(kind) && this.isSingle(definition.property);
 		// Choices the user did not set up grow with the values in the notes.
 		const options = definition.auto ? uniqueOptions([...definition.options, ...collectValues(this.app, definition)]) : definition.options;
+		// The old value and a new one can be chosen again after they are in no note.
+		const remember = (text: string | null) => {
+			if (!single) return;
+			if (definition.auto) this.store.rememberOptions(definition, text === null ? options : uniqueOptions([...options, text]));
+			else if (text !== null && !options.includes(text) && !value.texts.includes(text)) this.store.addSelectOption(definition.id, text);
+		};
 		const save = (next: unknown) => {
 			this.saving = this.saving
 				.then(() => saveValue(this.app, file, definition.property, next, table))
@@ -226,6 +232,7 @@ export class PropertySelect {
 			allowEmpty: definition.allowEmpty,
 			onChoose: (text) => {
 				if (text === null) {
+					remember(null);
 					save(null);
 					return;
 				}
@@ -236,8 +243,7 @@ export class PropertySelect {
 					return;
 				}
 				if (single) {
-					// A new value can be chosen again after another one replaced it.
-					if (!options.includes(text) && !value.texts.includes(text)) this.store.addSelectOption(definition.id, text);
+					remember(text);
 					save(replaceItems(raw, text, kind));
 					return;
 				}

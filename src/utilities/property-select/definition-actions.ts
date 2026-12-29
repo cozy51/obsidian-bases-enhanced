@@ -107,7 +107,7 @@ export class DefinitionActions {
 	private async changeToSingle(property: string, kept: readonly KeptValue[], total: number): Promise<void> {
 		let changed = 0;
 		if (kept.length) {
-			const values = Object.fromEntries(kept.map(({ file, values }) => [file.path, values]));
+			const values = Object.fromEntries(kept.map(({ file, raw }) => [file.path, raw]));
 			try {
 				await writeBackup(this.app.vault.adapter, this.pluginFolder, new Date(), [
 					['property-values.json', JSON.stringify({ property, values }, null, 2)],

@@ -13,6 +13,8 @@ export type SelectionModes = Readonly<Record<string, SelectionMode>>;
 export interface SeveralValues {
 	file: TFile;
 	values: string[];
+	/** The property as it is in the note, for the backup: `values` is its text. */
+	raw: unknown;
 }
 
 export function normalizeSelectionModes(raw: unknown): SelectionModes {
@@ -36,13 +38,14 @@ export function findSeveralValues(app: App, property: string): SeveralValues[] {
 	const kind = listKind(app, property);
 	return app.vault.getMarkdownFiles().flatMap((file) => {
 		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
-		const values = frontmatter ? textsOf(frontmatter[propertyKey(frontmatter, property)], kind) : [];
-		return values.length > 1 ? [{ file, values }] : [];
+		const raw: unknown = frontmatter?.[propertyKey(frontmatter, property)];
+		const values = textsOf(raw, kind);
+		return values.length > 1 ? [{ file, values, raw }] : [];
 	}).sort((left, right) => left.file.path.localeCompare(right.file.path, undefined, { numeric: true }));
 }
 
 /** Leaves one of the values in the note. False when the note has other values by now: then it stays as it is. */
-export async function keepValue(app: App, { file, values }: SeveralValues, property: string, keep: string): Promise<boolean> {
+export async function keepValue(app: App, { file, values }: Omit<SeveralValues, 'raw'>, property: string, keep: string): Promise<boolean> {
 	const kind = listKind(app, property);
 	let kept = false;
 	await saveOpenEditors(app, file);
