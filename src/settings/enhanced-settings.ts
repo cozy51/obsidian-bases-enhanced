@@ -177,6 +177,12 @@ export class EnhancedSettingsStore {
 		this.update({ selectProperties: this.settings.selectProperties.filter((definition) => definition.id !== id) });
 	}
 
+	/** Keeps the choices of an automatic definition, which may not be saved yet: a note outside the folders with choices has none. */
+	rememberOptions(definition: SelectDefinition, options: string[]): void {
+		const stored = this.settings.selectProperties.find(({ id }) => id === definition.id);
+		if (stored?.options.length !== options.length) this.saveSelectDefinition({ ...definition, options });
+	}
+
 	/** Adds a choice to a definition that is still there. */
 	addSelectOption(id: string, option: string): void {
 		const definition = this.settings.selectProperties.find((candidate) => candidate.id === id);
