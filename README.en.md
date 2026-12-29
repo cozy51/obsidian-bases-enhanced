@@ -1,6 +1,6 @@
 # Bases Enhanced
 
-Adds formatting, layout, column search and pagination to **Bases** in Obsidian.
+Adds formatting, layout, column search, pagination and properties with fixed choices to **Bases** in Obsidian.
 
 [日本語](README.md)
 
@@ -34,6 +34,20 @@ A Base shown as a table gets two toolbar buttons, **Format** and **Layout**.
 
 **New button**: right-click it to assign a template or a command.
 
+### Properties with choices
+
+Give a property a list of choices, and a click on its value opens that list. Set it up in the heading menu of a column or in the settings.
+
+- **Where it works**: table views (also embedded, in a canvas and in another window), the properties at the top of a note, and the file properties pane.
+- **Choosing**: every choice is shown, whatever the value is now. Type to filter, or use the arrow keys and Enter. Esc or a click elsewhere cancels. The list stays open for list properties.
+- **Scope**: the whole vault or one folder, with or without its subfolders. The same property can have other choices in other folders, also within one table. The deepest folder wins; in the same folder, the one without subfolders wins; the whole vault comes last. A renamed folder keeps its choices.
+- **Options**: allow other values, allow an empty value, use it in note properties, edit as text with one option per line, import the values notes already have.
+- **Values** are saved as ordinary properties, and numbers stay numbers. Removing a choice does not change notes, and a value that is not a choice is kept. For colors, use conditional formatting.
+
+Cells without choices, and all cells once the feature is off, use Obsidian's own editing.
+
+### Settings
+
 Every feature can be turned off in the settings. The language follows Obsidian.
 
 ## Where settings are saved
@@ -42,7 +56,7 @@ Every feature can be turned off in the settings. The language follows Obsidian.
 | --- | --- |
 | Alignment, wrapping, row height, pagination | `basesEnhanced` in each view of the `.base` file |
 | Colors, rules, wrap pills | `basesStudio` in the `.base` file, the format of Bases Visuals |
-| Features on or off, New button actions | the plugin's `data.json` |
+| Features on or off, New button actions, choices of properties | the plugin's `data.json` |
 
 Keys the plugin does not know are kept, and settings saved by a newer version are never overwritten. Column searches and the current page are not saved.
 
@@ -56,10 +70,18 @@ Under *Settings migration*, choose **Take over**, then turn the original plugins
 - Colors and rules in `.base` files work without migration.
 - Colors and rules in the *global* settings of Bases Visuals do not reach tables by themselves (nor do they in Bases Visuals 0.21.0). To use them, turn Bases Visuals off and select **Choose Bases**. Each chosen `.base` file is backed up and gets what it lacks for the columns it uses. Nothing it has is replaced, and rules that would hide a rule of a view are left out. Bases in code blocks are not included.
 
+### Choices of Custom Selectors
+
+To take over the choices of [Custom Selectors](https://github.com/hodie/obsidian-custom-selectors), select the properties and a scope under *Settings migration*, then turn that plugin off. A backup is made first, its settings and your notes are not changed, and choices you already have for the same scope are kept. Its option to use the first value as the default is not taken over. Names no longer need `selector.` in front; names that have it are taken over as they are.
+
 While an original plugin is on, the same features of Bases Enhanced wait, and you are told so.
 
 ## Limits
 
+- Choices are not available in cards, lists and other views that are not tables.
+- The properties of a note shown inside another note, in a hover preview or on a canvas use Obsidian's own editing.
+- Only the list is limited to the choices. Pasting, the Delete key and source mode are not.
+- When a value is saved, Obsidian may write other properties in another YAML style, such as `{a: 1}` on several lines. Their values stay the same.
 - Alignment, wrapping and row height are for table views. Pagination and column search also act on the results of other views.
 - Row height and pagination rely on parts of Obsidian that are not public. If a version lacks them, only that feature stops, and the standard display is used.
 - With automatic height, rows not shown yet are estimated, so the scrollbar can change length a little.
@@ -81,4 +103,4 @@ To release, run `npm version <version>` and push the tag. GitHub Actions tests, 
 
 ## License
 
-[MIT License](LICENSE). Based on Bases Visuals (© 2026 Gabriel, MIT) and Bases Utilities (© 2026 Bag of Tips, MIT). Full texts, including the bundled libraries, are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT License](LICENSE). Based on Bases Visuals (© 2026 Gabriel, MIT) and Bases Utilities (© 2026 Bag of Tips, MIT). Properties with choices are written for this plugin and contain no code of Custom Selectors. Full texts, including the bundled libraries, are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

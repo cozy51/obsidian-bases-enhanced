@@ -24,7 +24,7 @@ export function columnKind(app: App, scope: HTMLElement, propertyId: string): Co
 		const kind = valueKind(readValue(entry, propertyId));
 		if (kind) return kind;
 	}
-	if (propertyId.startsWith('note.')) return WIDGET_KINDS[widgetOf(app, propertyId.slice('note.'.length))] ?? 'other';
+	if (propertyId.startsWith('note.')) return WIDGET_KINDS[propertyWidget(app, propertyId.slice('note.'.length))] ?? 'other';
 	return 'other';
 }
 
@@ -54,10 +54,25 @@ function readValue(entry: { getValue?(id: string): unknown }, propertyId: string
 	}
 }
 
-function widgetOf(app: App, name: string): string {
-	const manager = (app as App & {
-		metadataTypeManager?: { getPropertyInfo?(name: string): { widget?: string; type?: string } | undefined };
-	}).metadataTypeManager;
-	const info = manager?.getPropertyInfo?.(name);
+interface PropertyTypes {
+	getPropertyInfo?(name: string): { widget?: string; type?: string } | undefined;
+	getAssignedWidget?(name: string): string | null;
+	getAllProperties?(): Record<string, unknown>;
+}
+
+function propertyTypes(app: App): PropertyTypes {
+	return (app as App & { metadataTypeManager?: PropertyTypes }).metadataTypeManager ?? {};
+}
+
+/** The type Obsidian has for a property, set by the user or taken from the notes. Empty when it is not known. */
+export function propertyWidget(app: App, name: string): string {
+	const info = propertyTypes(app).getPropertyInfo?.(name);
 	return info?.widget ?? info?.type ?? '';
+}
+
+/** False for a property that has no type yet and is in no note. Obsidian calls such a property a text. */
+export function isKnownProperty(app: App, name: string): boolean {
+	const types = propertyTypes(app);
+	const all = types.getAllProperties?.();
+	return !all || name.toLowerCase() in all || Boolean(types.getAssignedWidget?.(name));
 }

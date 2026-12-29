@@ -58,6 +58,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Custom Selectors 1.1.0 (no code included)
+
+<https://github.com/hodie/obsidian-custom-selectors> — MIT License, Copyright (c) 2024 @hodie. Properties with choices offer a similar function, but were written for this plugin. No source code, styles or texts of Custom Selectors are included. Only the format of its settings file is read, to take over a user's choices.
+
 ## @gabrielbacha/bases-contract
 
 Bundled in `main.js`.

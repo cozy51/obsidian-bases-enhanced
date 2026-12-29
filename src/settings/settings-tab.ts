@@ -1,10 +1,14 @@
-import { PluginSettingTab, type App, type SettingDefinitionItem, type TFile } from 'obsidian';
+import { PluginSettingTab, type App, type Setting, type SettingDefinitionItem, type TFile } from 'obsidian';
 import { canDisablePlugins } from '../compatibility/other-plugins';
 import { t, type TranslationKey } from '../i18n';
 import type BasesEnhancedPlugin from '../main';
-import { SOURCE_NAMES, type SourceId } from '../migration/merge';
+import type { SelectorSource } from '../migration/custom-selectors';
+import { CustomSelectorsModal } from '../migration/custom-selectors-modal';
+import { SELECTORS_ID, SOURCE_NAMES, type ConflictId } from '../migration/merge';
 import { ApplyToBasesModal } from '../migration/apply-to-bases-modal';
 import type { SourceState } from '../migration/migration';
+import { createDefinition } from '../utilities/property-select/definitions';
+import { folderExists, scopeLabel } from '../utilities/property-select/scope-fields';
 import { FEATURES, isControlPosition, type EnhancedSettingsStore, type Feature } from './enhanced-settings';
 
 const FEATURE_PREFIX = 'feature.';
@@ -18,9 +22,13 @@ const REPOSITORY = 'https://github.com/cozy51/obsidian-bases-enhanced';
 const VISUALS_REPOSITORY = 'https://github.com/gabrielbacha/obsidian-base-visuals';
 const UTILITIES_REPOSITORY = 'https://github.com/BagOfTips/Bases-Utilities';
 
+interface SettingDefinitionRow { name: string; desc: string; render(setting: Setting): void }
+
 export class BasesEnhancedSettingTab extends PluginSettingTab {
 	private sources: SourceState[] | null = null;
 	private report = '';
+	private selectors: SelectorSource | null = null;
+	private selectorReport = '';
 	private applyReport = '';
 
 	constructor(app: App, private readonly owner: BasesEnhancedPlugin, private readonly store: EnhancedSettingsStore) {
@@ -56,6 +64,14 @@ export class BasesEnhancedSettingTab extends PluginSettingTab {
 					},
 				},
 			] },
+			{ type: 'group', heading: t('settings.select'), items: [this.featureToggle('propertySelect')] },
+			{
+				type: 'list',
+				heading: t('select.list'),
+				emptyState: t('select.listEmpty'),
+				addItem: { name: t('select.add'), action: () => this.owner.selectActions.create({}, () => this.update()) },
+				items: this.definitions(),
+			},
 			{ type: 'group', heading: t('settings.migration'), items: [
 				...this.conflicts(),
 				{
@@ -68,6 +84,25 @@ export class BasesEnhancedSettingTab extends PluginSettingTab {
 							.onClick(() => {
 								button.setDisabled(true);
 								void this.migrate();
+							}));
+					},
+				},
+				{
+					name: t('selectors.name'),
+					desc: this.selectorText(),
+					render: (setting) => {
+						const { selectors } = this;
+						setting.addButton((button) => button
+							.setButtonText(t('selectors.start'))
+							.setDisabled(selectors?.status !== 'found' || !selectors.selectors.length)
+							.onClick(() => {
+								if (selectors?.status !== 'found') return;
+								new CustomSelectorsModal(this.app, selectors.selectors, (names, scope) => {
+									void this.owner.runSelectorMigration(names, scope).then((report) => {
+										this.selectorReport = report;
+										this.update();
+									});
+								}).open();
 							}));
 					},
 				},
@@ -122,6 +157,7 @@ export class BasesEnhancedSettingTab extends PluginSettingTab {
 	hide(): void {
 		this.sources = null;
 		this.report = '';
+		this.selectorReport = '';
 	}
 
 	private featureToggle(feature: Feature): SettingDefinitionItem & { name: string; desc: string } {
@@ -132,7 +168,42 @@ export class BasesEnhancedSettingTab extends PluginSettingTab {
 		};
 	}
 
-	private conflicts(): Array<{ name: string; desc: string; render(setting: import('obsidian').Setting): void }> {
+	private definitions(): SettingDefinitionRow[] {
+		const actions = this.owner.selectActions;
+		const redraw = () => this.update();
+		return this.store.settings.selectProperties.map((definition) => {
+			const missing = definition.folder !== null && !folderExists(this.app, definition.folder);
+			return {
+				name: `${definition.property} — ${scopeLabel(definition)}`,
+				desc: missing ? t('select.missingFolder') : definition.options.join(', '),
+				render: (setting) => {
+					if (missing) setting.settingEl.addClass('be-setting-warning');
+					setting.addExtraButton((button) => button.setIcon('pencil').setTooltip(t('select.edit')).onClick(() => actions.edit(definition, redraw)));
+					setting.addExtraButton((button) => button.setIcon('copy').setTooltip(t('select.copy')).onClick(() => {
+						const { id } = createDefinition();
+						actions.create({ ...definition, id }, redraw);
+					}));
+					setting.addExtraButton((button) => button.setIcon('trash-2').setTooltip(t('select.remove')).onClick(() => actions.remove(definition, redraw)));
+				},
+			};
+		});
+	}
+
+	private selectorText(): DocumentFragment {
+		return createFragment((fragment) => {
+			fragment.createDiv({ text: t('selectors.detail') });
+			const { selectors } = this;
+			const last = this.store.settings.migrations[SELECTORS_ID];
+			if (selectors) {
+				const count = selectors.status === 'found' ? selectors.selectors.length : 0;
+				const text = count ? t('selectors.found', { count }) : t(selectors.status === 'unreadable' ? 'migration.unreadable' : 'migration.missing');
+				fragment.createDiv({ text: `${SOURCE_NAMES[SELECTORS_ID]}: ${text}${last ? ` ${t('migration.last', { date: new Date(last.at).toLocaleString() })}` : ''}` });
+			}
+			for (const line of this.selectorReport.split('\n').filter(Boolean)) fragment.createDiv({ cls: 'be-setting-result', text: line });
+		});
+	}
+
+	private conflicts(): SettingDefinitionRow[] {
 		return this.owner.conflictingPlugins().map((id) => ({
 			name: t('conflict.title', { name: SOURCE_NAMES[id] }),
 			desc: t(conflictText(id)),
@@ -189,7 +260,7 @@ export class BasesEnhancedSettingTab extends PluginSettingTab {
 
 	private async detect(): Promise<void> {
 		this.sources = [];
-		this.sources = await this.owner.migration.detect();
+		[this.sources, this.selectors] = await Promise.all([this.owner.migration.detect(), this.owner.selectorMigration.detect()]);
 		if (this.containerEl.isConnected) this.update();
 	}
 
@@ -200,7 +271,8 @@ export class BasesEnhancedSettingTab extends PluginSettingTab {
 	}
 }
 
-export function conflictText(id: SourceId): TranslationKey {
+export function conflictText(id: ConflictId): TranslationKey {
+	if (id === SELECTORS_ID) return 'conflict.selectors';
 	return id === 'bases-utilities' ? 'conflict.utilities' : 'conflict.visuals';
 }
 

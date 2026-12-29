@@ -35,3 +35,56 @@ ${root}views:
     custom_view: 残す
 ${limit}${view}${views}`;
 }
+
+const note = (properties) => `---\n${properties}\n---\n\n本文\n`;
+const table = (filter, extra = '') => `filters: ${filter}
+basesStudio:
+  version: 1
+  properties: {}
+  rules:
+    - {id: mail, name: SRC, enabled: true, propertyId: note.category, operator: equals, operand: SRC系, target: cell, color: {kind: preset, name: green}}
+views:
+  - type: table
+    name: 一覧
+    order: [file.name, category, 重要度, 担当, 工程, メモ]
+    sort:
+      - {property: file.name, direction: ASC}
+${extra}`;
+
+/** Notes of several folders that use the same property names. */
+export function selectFiles() {
+	return {
+		'Mail/m1.md': note('category: HU300系\n担当: 佐藤\nメモ: "10"\n日付: 2026-01-02\n未知:\n  a: 1'),
+		'Mail/m2.md': note('category: HU300系\n担当: 佐藤'),
+		'Mail/m3.md': note('category: その他'),
+		'Mail/m4.md': note('category: その他'),
+		'Tasks/t1.md': note('category: 設計\n担当: 鈴木\n工程:\n  - 特注\n  - 組立'),
+		'Tasks/sub/t2.md': note('category: 旧分類'),
+		'Other/x1.md': note('category: 共通A'),
+		'FMEA/f1.md': note('重要度: 5'),
+		'FMEA/f2.md': note('重要度: 2'),
+		'全体.base': table('\'file.ext == "md" && file.name != "埋め込み"\''),
+		'Mail.base': table('file.inFolder("Mail")'),
+		'Tasks.base': table('file.inFolder("Tasks")'),
+		'併用.base': table('file.inFolder("Mail")', `    limit: 2
+    columnSize: {note.category: 160}
+    basesEnhanced:
+      version: 1
+      rowHeight: {mode: auto}
+      pagination: {enabled: true}
+      columns:
+        note.category: {textWrap: wrap, align: center, valign: middle}
+`).replace('direction: ASC', 'direction: DESC'),
+		'埋め込み.md': '前\n\n![[Mail.base]]\n\n後\n',
+	};
+}
+
+const choicesOf = (id, property, folder, options, more = {}) => ({ id, property, folder, subfolders: true, options, allowOther: false, allowEmpty: true, inProperties: true, ...more });
+export const selectData = { version: 1, enhanced: { selectProperties: [
+	choicesOf('a', 'category', null, ['共通A', '共通B']),
+	choicesOf('b', 'category', 'Mail', ['SRC系', 'HU300系', 'DX・IT・AI', 'その他']),
+	choicesOf('c', 'category', 'Tasks', ['設計', '調査', '確認']),
+	choicesOf('d', '重要度', 'FMEA', ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']),
+	choicesOf('e', '担当', null, ['佐藤', '鈴木'], { allowOther: true, inProperties: false }),
+	choicesOf('f', '工程', null, ['組立', '検査']),
+] } };

@@ -7,10 +7,15 @@ import {
 
 export const VISUALS_ID = 'bases-pill-colors';
 export const UTILITIES_ID = 'bases-utilities';
+export const SELECTORS_ID = 'custom-selectors';
+/** The plugins whose settings are taken over as a whole. */
 export type SourceId = typeof VISUALS_ID | typeof UTILITIES_ID;
-export const SOURCE_NAMES: Record<SourceId, string> = {
+/** The plugins that do the same as a part of this one. */
+export type ConflictId = SourceId | typeof SELECTORS_ID;
+export const SOURCE_NAMES: Record<ConflictId, string> = {
 	[VISUALS_ID]: 'Bases Visuals',
 	[UTILITIES_ID]: 'Bases Utilities',
+	[SELECTORS_ID]: 'Custom Selectors',
 };
 
 /** Settings kept by key: an entry of the other plugin is added when the key is not there yet. */

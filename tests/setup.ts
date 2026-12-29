@@ -47,6 +47,23 @@ HTMLElement.prototype.addClass = function addClass(...classes: string[]): void {
 	this.classList.add(...classes);
 };
 
+HTMLElement.prototype.setText = function setText(text: string | DocumentFragment): void {
+	this.replaceChildren(text);
+};
+
+// Obsidian gives every node the window it is in.
+if (!('win' in Node.prototype)) {
+	Object.defineProperty(Node.prototype, 'win', {
+		get(this: Node) { return this.ownerDocument?.defaultView ?? window; },
+	});
+}
+
+globalThis.createEl = ((tag: keyof HTMLElementTagNameMap, options?: ElementOptions) => {
+	const element = document.createElement(tag);
+	applyOptions(element, options);
+	return element;
+}) as typeof globalThis.createEl;
+
 function applyOptions(element: HTMLElement, options?: ElementOptions): void {
 	if (typeof options === 'string') {
 		element.className = options;
