@@ -88,3 +88,33 @@ export const selectData = { version: 1, enhanced: { selectProperties: [
 	choicesOf('e', '担当', null, ['佐藤', '鈴木'], { allowOther: true, inProperties: false }),
 	choicesOf('f', '工程', null, ['組立', '検査']),
 ] } };
+
+/** A list property with colours, used in two Bases; two notes have several values. */
+export function modeFiles() {
+	const files = {};
+	const list = (name, values) => `${name}:\n${values.map((value) => `  - ${value}`).join('\n')}`;
+	const add = (name, status, owners) => { files[`作業/${name}.md`] = note(`${list('状態', status)}\n${list('担当者', owners)}\nメモ: 変更しない`); };
+	add('w1', ['進行中'], ['佐藤']);
+	add('w2', ['進行中', '完了'], ['佐藤', '鈴木']);
+	add('w3', ['未着手', '保留'], ['鈴木']);
+	add('w4', ['完了'], ['佐藤']);
+	for (let index = 1; index <= 120; index += 1) files[`大量/n${index}.md`] = note(list('区分', ['A', 'B', 'C']));
+	const work = (view = '') => `filters: file.inFolder("作業")
+basesStudio:
+  version: 1
+  properties:
+    note.状態:
+      options:
+        - {value: 進行中, color: blue}
+        - {value: 完了, color: green}
+        - {value: 未着手, color: red}
+views:
+  - type: table
+    name: 一覧
+    order: [file.name, 状態, 担当者, メモ]
+${view}`;
+	files['作業.base'] = work('    sort:\n      - {property: file.name, direction: ASC}\n');
+	files['作業2.base'] = work('    sort:\n      - {property: note.状態, direction: ASC}\n');
+	files['分類.base'] = work('    groupBy: {property: note.状態, direction: ASC}\n    filters: 状態.contains("完了")\n');
+	return files;
+}

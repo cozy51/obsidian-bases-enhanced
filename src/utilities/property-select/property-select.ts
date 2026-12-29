@@ -3,9 +3,10 @@ import { findController } from '../../compatibility/base-controller';
 import { t } from '../../i18n';
 import type { EnhancedSettingsStore } from '../../settings/enhanced-settings';
 import { resolveFileFromNameCell } from '../../visuals/inline-editing/file-rename';
-import { resolveDefinition, sameProperty, type SelectDefinition } from './definitions';
+import { createDefinition, resolveDefinition, sameProperty, uniqueOptions, type SelectDefinition } from './definitions';
 import { SelectMenu } from './select-menu';
-import { readValue, saveValue, textsOf, toggleItem, toStored, type PropertyWriter } from './values';
+import { selectionModeOf } from './selection-mode';
+import { collectValues, readValue, replaceItems, saveValue, textsOf, toggleItem, toStored, type PropertyWriter, type ValueKind } from './values';
 
 const CELL_SELECTOR = '.bases-tbody .bases-td[data-property]';
 const PROPERTY_SELECTOR = '.metadata-property';
@@ -135,8 +136,8 @@ export class PropertySelect {
 	}
 
 	private targetOf(eventTarget: EventTarget | null): Target | null {
-		const { selectProperties } = this.store.settings;
-		const element = selectProperties.length ? elementOf(eventTarget) : null;
+		const { selectProperties, selectionModes } = this.store.settings;
+		const element = selectProperties.length || Object.keys(selectionModes).length ? elementOf(eventTarget) : null;
 		if (!element || element.closest(NATIVE_SELECTOR)) return null;
 		const cell = element.closest<HTMLElement>(CELL_SELECTOR);
 		return cell ? this.cellTarget(cell) : this.propertyTarget(element);
@@ -168,14 +169,25 @@ export class PropertySelect {
 	}
 
 	private hasDefinition(property: string): boolean {
-		return this.store.settings.selectProperties.some((definition) => sameProperty(definition.property, property));
+		return this.isSingle(property) || this.store.settings.selectProperties.some((definition) => sameProperty(definition.property, property));
+	}
+
+	private isSingle(property: string): boolean {
+		return selectionModeOf(this.store.settings.selectionModes, property) === 'single';
 	}
 
 	private target(element: HTMLElement, file: TFile, property: string, table: TableView | null, home: HTMLElement | null): Target | null {
 		if (file.extension !== 'md') return null;
 		const definition = resolveDefinition(this.store.settings.selectProperties, property, file.path);
-		return definition && (definition.options.length || definition.allowOther)
-			? { element, file, definition: { ...definition, property }, table, home }
+		if (definition) {
+			return definition.options.length || definition.allowOther
+				? { element, file, definition: { ...definition, property }, table, home }
+				: null;
+		}
+		// Obsidian's own editing of a list would add a second value.
+		const plain = createDefinition({ property, allowOther: true, auto: true });
+		return this.isSingle(property) && isList(readValue(this.app, file, plain).kind)
+			? { element, file, definition: plain, table, home }
 			: null;
 	}
 
@@ -192,6 +204,9 @@ export class PropertySelect {
 		const value = readValue(this.app, file, definition);
 		const { kind } = value;
 		let { raw } = value;
+		const single = isList(kind) && this.isSingle(definition.property);
+		// Choices the user did not set up grow with the values in the notes.
+		const options = definition.auto ? uniqueOptions([...definition.options, ...collectValues(this.app, definition)]) : definition.options;
 		const save = (next: unknown) => {
 			this.saving = this.saving
 				.then(() => saveValue(this.app, file, definition.property, next, table))
@@ -203,9 +218,10 @@ export class PropertySelect {
 		this.menu.open({
 			anchor: element,
 			name: definition.property,
-			options: definition.options,
+			options,
 			current: value.texts,
 			kind,
+			single,
 			allowOther: definition.allowOther,
 			allowEmpty: definition.allowEmpty,
 			onChoose: (text) => {
@@ -213,10 +229,16 @@ export class PropertySelect {
 					save(null);
 					return;
 				}
-				if (kind !== 'list' && kind !== 'tags') {
+				if (!isList(kind)) {
 					const stored = toStored(text, value);
 					if (stored === undefined) new Notice(t('select.wrongType', { name: definition.property, value: text }));
 					else save(stored);
+					return;
+				}
+				if (single) {
+					// A new value can be chosen again after another one replaced it.
+					if (!options.includes(text) && !value.texts.includes(text)) this.store.addSelectOption(definition.id, text);
+					save(replaceItems(raw, text, kind));
 					return;
 				}
 				const items = toggleItem(raw, text, kind);
@@ -233,6 +255,10 @@ export class PropertySelect {
 			},
 		});
 	}
+}
+
+function isList(kind: ValueKind): boolean {
+	return kind === 'list' || kind === 'tags';
 }
 
 function isPlainClick(event: MouseEvent): boolean {

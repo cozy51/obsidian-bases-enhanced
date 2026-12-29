@@ -13,6 +13,11 @@ export interface SelectDefinition {
 	allowEmpty: boolean;
 	/** Whether it also works in the properties of a note, not only in Bases. */
 	inProperties: boolean;
+	/**
+	 * Made when the property was set to a single value, so that a value no note uses any more can
+	 * still be chosen. It goes when the property takes several values again; editing makes it the user's.
+	 */
+	auto?: boolean;
 }
 
 export const ROOT_FOLDER = '/';
@@ -53,6 +58,7 @@ export function normalizeDefinitions(raw: unknown): SelectDefinition[] {
 			allowOther: source.allowOther === true,
 			allowEmpty: source.allowEmpty !== false,
 			inProperties: source.inProperties !== false,
+			...(source.auto === true ? { auto: true } : {}),
 		});
 	}
 	return definitions;

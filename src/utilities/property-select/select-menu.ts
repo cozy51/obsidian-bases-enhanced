@@ -9,9 +9,11 @@ export interface SelectMenuRequest {
 	/** What the note holds now. A value that is not an option is shown too. */
 	current: readonly string[];
 	kind: ValueKind;
+	/** Whether a list takes one value: a choice then replaces what is there and closes the menu. */
+	single: boolean;
 	allowOther: boolean;
 	allowEmpty: boolean;
-	/** `null` leaves the property empty. For a list, each call adds or removes one item and gives the new items. */
+	/** `null` leaves the property empty. For a list of several values, each call adds or removes one item and gives the new items. */
 	onChoose(text: string | null): readonly string[] | void;
 	/** With the keyboard or a choice; not when another place was clicked. */
 	onReturn(): void;
@@ -45,7 +47,7 @@ export class SelectMenu {
 	open(request: SelectMenuRequest): void {
 		this.close();
 		const { anchor, kind } = request;
-		const isList = kind === 'list' || kind === 'tags';
+		const several = !request.single && (kind === 'list' || kind === 'tags');
 		const doc = anchor.ownerDocument;
 		const win = doc.defaultView ?? window;
 		const id = `be-select-${nextId += 1}`;
@@ -68,7 +70,7 @@ export class SelectMenu {
 		list.id = id;
 		list.setAttribute('role', 'listbox');
 		list.setAttribute('aria-label', request.name);
-		if (isList) list.setAttribute('aria-multiselectable', 'true');
+		if (several) list.setAttribute('aria-multiselectable', 'true');
 
 		let items: Item[] = [];
 		let active = -1;
@@ -86,7 +88,7 @@ export class SelectMenu {
 		const choose = (item: Item | undefined) => {
 			if (!item) return;
 			choseAt = Date.now();
-			if (isList && item.type !== 'empty') {
+			if (several && item.type !== 'empty') {
 				current = request.onChoose(item.text) ?? current;
 				if (item.type === 'typed' && !others.includes(item.text)) others.push(item.text);
 				input.value = '';
@@ -94,7 +96,7 @@ export class SelectMenu {
 				return;
 			}
 			// The value the note has already needs no saving.
-			if (!isCurrent(item)) request.onChoose(item.type === 'empty' ? null : item.text);
+			if (!isCurrent(item) || current.length > 1) request.onChoose(item.type === 'empty' ? null : item.text);
 			finish('return');
 		};
 		const render = (focusText?: string) => {

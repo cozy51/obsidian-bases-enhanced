@@ -39,9 +39,15 @@ A Base shown as a table gets two toolbar buttons, **Format** and **Layout**.
 Give a property a list of choices, and a click on its value opens that list. Set it up in the heading menu of a column or in the settings.
 
 - **Where it works**: table views (also embedded, in a canvas and in another window), the properties at the top of a note, and the file properties pane.
-- **Choosing**: every choice is shown, whatever the value is now. Type to filter, or use the arrow keys and Enter. Esc or a click elsewhere cancels. The list stays open for list properties.
+- **Choosing**: every choice is shown, whatever the value is now. Type to filter, or use the arrow keys and Enter. Esc or a click elsewhere cancels. The list stays open for list properties with multiple values.
 - **Scope**: the whole vault or one folder, with or without its subfolders. The same property can have other choices in other folders, also within one table. The deepest folder wins; in the same folder, the one without subfolders wins; the whole vault comes last. A renamed folder keeps its choices.
 - **Options**: allow other values, allow an empty value, use it in note properties, edit as text with one option per line, import the values notes already have.
+- **Single or multiple values**: right-click the heading of a list property and choose *Selection: single value*, or use *Selection* in the form. The default is multiple values, as before.
+  - With a single value, a choice replaces the one before and closes the list; *Clear value* or the × of the pill removes it. The value is still saved as a list, with one item, and colors stay.
+  - The setting belongs to the property, in every Base and folder.
+  - If the property has no choices yet, the values in use become its choices. They are removed again when you go back to multiple values, unless you edited them. A new value that you type is added to the choices.
+  - If notes have several values, you choose which one each note keeps. Notes set to *Choose later* are not changed. The old values are saved in `backups/`, in `property-values.json`.
+  - Pasting, source mode and note properties with *Use in note properties* turned off are not limited to one value.
 - **Values** are saved as ordinary properties, and numbers stay numbers. Removing a choice does not change notes, and a value that is not a choice is kept. For colors, use conditional formatting.
 
 Cells without choices, and all cells once the feature is off, use Obsidian's own editing.
@@ -56,7 +62,7 @@ Every feature can be turned off in the settings. The language follows Obsidian.
 | --- | --- |
 | Alignment, wrapping, row height, pagination | `basesEnhanced` in each view of the `.base` file |
 | Colors, rules, wrap pills | `basesStudio` in the `.base` file, the format of Bases Visuals |
-| Features on or off, New button actions, choices of properties | the plugin's `data.json` |
+| Features on or off, New button actions, choices of properties, single or multiple values | the plugin's `data.json` |
 
 Keys the plugin does not know are kept, and settings saved by a newer version are never overwritten. Column searches and the current page are not saved.
 

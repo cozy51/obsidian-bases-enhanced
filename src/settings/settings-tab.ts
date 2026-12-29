@@ -7,7 +7,7 @@ import { CustomSelectorsModal } from '../migration/custom-selectors-modal';
 import { SELECTORS_ID, SOURCE_NAMES, type ConflictId } from '../migration/merge';
 import { ApplyToBasesModal } from '../migration/apply-to-bases-modal';
 import type { SourceState } from '../migration/migration';
-import { createDefinition } from '../utilities/property-select/definitions';
+import { createDefinition, sameProperty } from '../utilities/property-select/definitions';
 import { folderExists, scopeLabel } from '../utilities/property-select/scope-fields';
 import { FEATURES, isControlPosition, type EnhancedSettingsStore, type Feature } from './enhanced-settings';
 
@@ -171,11 +171,14 @@ export class BasesEnhancedSettingTab extends PluginSettingTab {
 	private definitions(): SettingDefinitionRow[] {
 		const actions = this.owner.selectActions;
 		const redraw = () => this.update();
-		return this.store.settings.selectProperties.map((definition) => {
+		const { selectProperties, selectionModes } = this.store.settings;
+		const rows: SettingDefinitionRow[] = selectProperties.map((definition) => {
 			const missing = definition.folder !== null && !folderExists(this.app, definition.folder);
+			const options = definition.options.join(', ');
+			const single = actions.modeOf(definition.property) === 'single';
 			return {
 				name: `${definition.property} — ${scopeLabel(definition)}`,
-				desc: missing ? t('select.missingFolder') : definition.options.join(', '),
+				desc: missing ? t('select.missingFolder') : single ? t('mode.listed', { options }) : options,
 				render: (setting) => {
 					if (missing) setting.settingEl.addClass('be-setting-warning');
 					setting.addExtraButton((button) => button.setIcon('pencil').setTooltip(t('select.edit')).onClick(() => actions.edit(definition, redraw)));
@@ -187,6 +190,19 @@ export class BasesEnhancedSettingTab extends PluginSettingTab {
 				},
 			};
 		});
+		// Set in a column's menu, without choices of its own.
+		for (const property of Object.keys(selectionModes)) {
+			if (selectProperties.some((definition) => sameProperty(definition.property, property))) continue;
+			rows.push({
+				name: property,
+				desc: t('mode.listedPlain'),
+				render: (setting) => {
+					setting.addExtraButton((button) => button.setIcon('pencil').setTooltip(t('select.menuSet')).onClick(() => actions.create({ property }, redraw)));
+					setting.addExtraButton((button) => button.setIcon('trash-2').setTooltip(t('mode.toMultiple')).onClick(() => actions.setMode(property, 'multiple', redraw)));
+				},
+			});
+		}
+		return rows;
 	}
 
 	private selectorText(): DocumentFragment {

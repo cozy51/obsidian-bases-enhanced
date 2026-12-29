@@ -62,12 +62,16 @@ export function toStored(text: string, { kind, strict }: Pick<CurrentValue, 'kin
 
 /** Adds the item to a list, or takes it out. The other items stay as they are in the note. */
 export function toggleItem(raw: unknown, text: string, kind: ValueKind): unknown[] {
-	const items: unknown[] = Array.isArray(raw) ? (raw as unknown[]).filter((item) => !isEmpty(item)) : textsOf(raw, kind);
+	const items = itemsOf(raw, kind);
 	const kept = items.filter((item) => !sameValue(itemText(item), text, kind));
 	if (kept.length < items.length) return kept;
-	// A list of numbers stays one.
-	const numbers = items.length > 0 && items.every((item) => typeof item === 'number');
-	return [...items, numbers && isNumber(text) ? Number(text) : text];
+	return [...items, newItem(items, text)];
+}
+
+/** The list with this item alone. An item the note has already stays in its form. */
+export function replaceItems(raw: unknown, text: string, kind: ValueKind): unknown[] {
+	const items = itemsOf(raw, kind);
+	return [items.find((item) => sameValue(itemText(item), text, kind)) ?? newItem(items, text)];
 }
 
 /**
@@ -128,10 +132,19 @@ export function propertyKey(frontmatter: Record<string, unknown>, property: stri
 }
 
 /** What is still being typed in an open editor of the note goes to the file first. */
-async function saveOpenEditors(app: App, file: TFile): Promise<void> {
+export async function saveOpenEditors(app: App, file: TFile): Promise<void> {
 	for (const leaf of app.workspace.getLeavesOfType('markdown')) {
 		if (leaf.view instanceof TextFileView && leaf.view.file === file) await leaf.view.save();
 	}
+}
+
+function itemsOf(raw: unknown, kind: ValueKind): unknown[] {
+	return Array.isArray(raw) ? (raw as unknown[]).filter((item) => !isEmpty(item)) : textsOf(raw, kind);
+}
+
+/** A list of numbers stays one. */
+function newItem(items: readonly unknown[], text: string): string | number {
+	return items.length > 0 && items.every((item) => typeof item === 'number') && isNumber(text) ? Number(text) : text;
 }
 
 function itemText(item: unknown): string {

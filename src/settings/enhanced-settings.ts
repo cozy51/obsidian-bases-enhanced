@@ -1,4 +1,5 @@
 import { normalizeDefinitions, type SelectDefinition } from '../utilities/property-select/definitions';
+import { normalizeSelectionModes, type SelectionModes } from '../utilities/property-select/selection-mode';
 import type { BasesPillColorsSettings } from './types';
 
 /** The features a user can turn on and off one by one, in the order the settings show them. */
@@ -44,6 +45,8 @@ export interface EnhancedSettings {
 	newButtonActions: Record<string, NewButtonAction>;
 	/** The choices of properties, for the vault or a folder. */
 	selectProperties: SelectDefinition[];
+	/** The list properties that take one value, by property name. */
+	selectionModes: SelectionModes;
 	/** Which other plugins' settings were taken over, by plugin ID. */
 	migrations: Record<string, MigrationRecord>;
 	/** Fields a newer version saved: kept as they are. */
@@ -59,7 +62,7 @@ export interface PluginData {
 
 export const DATA_VERSION = 1;
 
-const KNOWN_KEYS = new Set(['features', 'controlPosition', 'leftClickColumnSearch', 'newButtonActions', 'selectProperties', 'migrations']);
+const KNOWN_KEYS = new Set(['features', 'controlPosition', 'leftClickColumnSearch', 'newButtonActions', 'selectProperties', 'selectionModes', 'migrations']);
 
 export function defaultEnhancedSettings(): EnhancedSettings {
 	return {
@@ -68,6 +71,7 @@ export function defaultEnhancedSettings(): EnhancedSettings {
 		leftClickColumnSearch: true,
 		newButtonActions: {},
 		selectProperties: [],
+		selectionModes: {},
 		migrations: {},
 		unknown: {},
 	};
@@ -86,6 +90,7 @@ export function normalizeEnhancedSettings(raw: unknown): EnhancedSettings {
 	if (typeof raw.leftClickColumnSearch === 'boolean') settings.leftClickColumnSearch = raw.leftClickColumnSearch;
 	settings.newButtonActions = normalizeNewButtonActions(raw.newButtonActions);
 	settings.selectProperties = normalizeDefinitions(raw.selectProperties);
+	settings.selectionModes = normalizeSelectionModes(raw.selectionModes);
 	if (isRecord(raw.migrations)) {
 		for (const [id, record] of Object.entries(raw.migrations)) {
 			if (isRecord(record) && typeof record.at === 'string' && typeof record.backup === 'string') {
@@ -170,6 +175,13 @@ export class EnhancedSettingsStore {
 
 	removeSelectDefinition(id: string): void {
 		this.update({ selectProperties: this.settings.selectProperties.filter((definition) => definition.id !== id) });
+	}
+
+	/** Adds a choice to a definition that is still there. */
+	addSelectOption(id: string, option: string): void {
+		const definition = this.settings.selectProperties.find((candidate) => candidate.id === id);
+		if (!definition || definition.options.includes(option)) return;
+		this.saveSelectDefinition({ ...definition, options: [...definition.options, option] });
 	}
 
 	subscribe(listener: () => void): () => void {
