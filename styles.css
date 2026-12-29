@@ -3729,6 +3729,21 @@ button.bpc-width-preset {
 	font-size: var(--font-ui-small);
 }
 
+.be-keep-item {
+	align-items: center;
+	justify-content: space-between;
+}
+
+.be-keep-item__note {
+	flex: 1 1 50%;
+	min-width: 0;
+}
+
+.be-keep-item select {
+	flex: 0 1 auto;
+	max-width: 50%;
+}
+
 /* Settings. */
 .be-setting-warning .setting-item-name {
 	color: var(--text-warning);

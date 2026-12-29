@@ -230,3 +230,64 @@ describe('choices of a list', () => {
 		document.body.replaceChildren();
 	});
 });
+
+describe('one value of a list', () => {
+	const open = (value: unknown, definitions: SelectDefinition[] = [define({})], others: Record<string, Record<string, unknown>> = {}) => {
+		const test = setup(definitions, { '1.md': { category: value, memo: ['m', 'n'] }, ...others });
+		test.store.update({ selectionModes: { Category: 'single' } });
+		click(test.cell(0));
+		return test;
+	};
+	const choose = async (text: string) => {
+		items().find((item) => item.textContent?.includes(text))!.click();
+		await settle();
+	};
+	afterEach(() => document.body.replaceChildren());
+
+	it('replaces the value, closes, and leaves a list', async () => {
+		const test = open(['Low']);
+		expect(document.querySelector('[aria-multiselectable]')).toBeNull();
+		await choose('High');
+		expect(menus()).toHaveLength(0);
+		expect(test.notes['1.md']).toEqual({ category: ['High'], memo: ['m', 'n'] });
+		expect(test.updateProperty).toHaveBeenCalledOnce();
+		click(test.cell(0));
+		await choose('High');
+		expect(test.updateProperty).toHaveBeenCalledOnce();
+		click(test.cell(0));
+		await choose('Clear value');
+		expect(test.notes['1.md']!.category).toBeNull();
+		test.select.stop();
+	});
+
+	it('shows several old values, and changes them only by a choice', async () => {
+		const test = open(['old', 'Low']);
+		expect(items().filter((item) => item.getAttribute('aria-selected') === 'true')).toHaveLength(2);
+		press('Escape');
+		await settle();
+		expect(test.notes['1.md']!.category).toEqual(['old', 'Low']);
+		click(test.cell(0));
+		await choose('Low');
+		expect(test.notes['1.md']!.category).toEqual(['Low']);
+		test.select.stop();
+	});
+
+	it('adds a new value where that is allowed', async () => {
+		const test = open(['Low'], [define({ allowOther: true })]);
+		type('New');
+		press('Enter');
+		await settle();
+		expect(test.notes['1.md']!.category).toEqual(['New']);
+		expect(test.store.settings.selectProperties[0]!.options).toEqual(['High', 'Low', 'その他', 'New']);
+		expect(menus()).toHaveLength(0);
+		test.select.stop();
+	});
+
+	it('leaves other properties and values that are not lists to Obsidian', () => {
+		const test = open('text', []);
+		click(test.cell(0, 'memo'));
+		expect(menus()).toHaveLength(0);
+		expect(test.native).toHaveBeenCalledTimes(2);
+		test.select.stop();
+	});
+});

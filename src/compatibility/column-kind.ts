@@ -70,6 +70,10 @@ export function propertyWidget(app: App, name: string): string {
 	return info?.widget ?? info?.type ?? '';
 }
 
+export function isListProperty(app: App, name: string): boolean {
+	return WIDGET_KINDS[propertyWidget(app, name)] === 'list';
+}
+
 /** False for a property that has no type yet and is in no note. Obsidian calls such a property a text. */
 export function isKnownProperty(app: App, name: string): boolean {
 	const types = propertyTypes(app);

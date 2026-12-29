@@ -1,9 +1,9 @@
 // Checks the built plugin in a real Obsidian. See harness.mjs for what it needs.
-//   node tests/app/check.mjs <layout|search|data|large|embed|select|selectForm|selectors>   (one or more; all when left out)
+//   node tests/app/check.mjs <layout|search|data|large|embed|select|selectForm|selectMode|selectors>   (one or more; all when left out)
 import path from 'node:path';
 import process from 'node:process';
 import { launch } from './harness.mjs';
-import { base, notes, selectData, selectFiles } from './fixtures.mjs';
+import { base, modeFiles, notes, selectData, selectFiles } from './fixtures.mjs';
 
 const results = [];
 const wait = (page, ms) => page.waitForTimeout(ms);
@@ -863,6 +863,198 @@ const scenarios = {
 			check('設定画面に一覧を表示', (await settings.locator('body').innerText()).includes('重要度 — FMEA(サブフォルダを含む)'));
 			await settings.getByText('重要度 — FMEA').scrollIntoViewIfNeeded();
 			await shot(settings, 'select-settings');
+			check('エラーなし', !app.errors.length, app.errors);
+		} finally { await app.close(); }
+	},
+
+	/** One value for a list property. */
+	async selectMode() {
+		const app = await launch({ files: modeFiles(), dark: process.env.DARK === '1' });
+		let { page } = app;
+		const S = 'note.状態';
+		const settingsNow = () => page.evaluate(() => window.app.plugins.plugins['bases-enhanced'].enhanced.settings);
+		const headerMenu = async (name) => {
+			await page.locator('.bases-thead .bases-td', { hasText: name }).first().click({ button: 'right' });
+			await wait(page, 400);
+			return page.$$eval('.menu .menu-item', (items) => items.map((item) => [item.querySelector('.menu-item-title')?.textContent, item.classList.contains('mod-checked') || Boolean(item.querySelector('.menu-item-icon.mod-checked'))]));
+		};
+		const pick = (title) => page.locator('.menu .menu-item', { hasText: title }).click();
+		const pills = (name, property = S) => cell(page, name, property).locator('.multi-select-pill-content').allInnerTexts();
+		const color = (name, text) => cell(page, name, S).locator('.multi-select-pill', { hasText: text }).evaluate((pill) => getComputedStyle(pill).backgroundColor);
+		const item = (text) => page.locator('.be-select-menu__item', { hasText: text });
+		// Beside the pills: a pill has actions of its own.
+		const openMenu = async (name) => {
+			const box = await cell(page, name, S).boundingBox();
+			await page.mouse.click(box.x + box.width - 6, box.y + box.height / 2);
+			await wait(page, 200);
+		};
+		try {
+			if (process.env.BODY_CLASS) await page.evaluate((name) => document.body.classList.add(name), process.env.BODY_CLASS);
+			await open(page, '作業.base');
+			const blue = await color('w1', '進行中');
+			const green = await color('w4', '完了');
+			check('値ごとに色が付いている(前提)', blue !== green, { blue, green });
+			await openMenu('w1');
+			check('初期状態は標準の編集', await page.locator('.be-select-menu').count() === 0);
+			await page.keyboard.press('Escape');
+			await page.keyboard.press('Escape');
+
+			const text = await headerMenu('メモ');
+			check('リスト型でない列には選択方式を出さない', !text.some(([title]) => title?.startsWith('選択方式')), text);
+			await page.keyboard.press('Escape');
+			const first = await headerMenu('状態');
+			await shot(page, 'mode-menu');
+			check('初期状態は複数選択', first.filter(([title]) => title?.startsWith('選択方式')).map(([title, on]) => `${title}=${on}`).join() === '選択方式: 単一選択=false,選択方式: 複数選択=true', first);
+
+			// Notes with several values: nothing changes without an answer.
+			await pick('選択方式: 単一選択');
+			let dialog = page.locator('.be-select-modal');
+			await dialog.waitFor();
+			check('複数の値があるノートだけを表示', (await dialog.locator('.be-keep-item__note > div:first-child').allInnerTexts()).join() === 'w2,w3');
+			await dialog.getByRole('button', { name: 'キャンセル' }).click();
+			check('キャンセルすると複数選択のまま', !Object.keys((await settingsNow()).selectionModes).length && await app.read('作業/w2.md') === modeFiles()['作業/w2.md']);
+			await headerMenu('状態');
+			await pick('選択方式: 単一選択');
+			await dialog.locator('.be-keep-item select').first().selectOption({ label: '完了' });
+			await shot(page, 'mode-keep');
+			const moreShown = await dialog.getByRole('button', { name: 'さらに表示' }).count();
+			await dialog.getByRole('button', { name: '単一選択に変更' }).click();
+			await wait(page, 900);
+			check('選んだ値だけを残し、ほかの項目は無変更', await app.read('作業/w2.md') === modeFiles()['作業/w2.md'].replace('  - 進行中\n', ''), await app.read('作業/w2.md'));
+			check('「あとで選ぶ」のノートは無変更', await app.read('作業/w3.md') === modeFiles()['作業/w3.md']);
+			const notice = (await page.locator('.notice').allInnerTexts()).join();
+			check('結果を件数で通知', notice.includes('1 件のノートの値を1つに') && notice.includes('1 件のノートには、複数の値'), notice);
+			const backup = await page.evaluate(async () => {
+				const { adapter } = window.app.vault;
+				const { folders } = await adapter.list('.obsidian/plugins/bases-enhanced/backups');
+				return JSON.parse(await adapter.read(`${folders[0]}/property-values.json`));
+			});
+			check('変更前の値をバックアップ', JSON.stringify(backup) === JSON.stringify({ property: '状態', values: { '作業/w2.md': ['進行中', '完了'] } }), backup);
+
+			check('全件を表示したら「さらに表示」は出さない', !moreShown);
+
+			// Many notes at once.
+			await page.evaluate(() => { window.app.plugins.plugins['bases-enhanced'].selectActions.setMode('区分', 'single'); });
+			await dialog.locator('[data-be-field="keep-all"]').selectOption({ label: '最後の値を残す' });
+			await dialog.locator('.be-keep-item select').nth(1).selectOption({ label: 'A' });
+			await dialog.locator('.be-keep-item select').nth(2).selectOption({ label: 'あとで選ぶ' });
+			await dialog.getByRole('button', { name: 'さらに表示(残り 20 件)' }).click();
+			check('多数のノートは分けて表示', await dialog.locator('.be-keep-item').count() === 120 && !await dialog.getByRole('button', { name: 'さらに表示' }).count());
+			await dialog.getByRole('button', { name: '単一選択に変更' }).click();
+			await page.locator('.notice', { hasText: '119 件のノートの値を1つに' }).waitFor({ timeout: 20000 });
+			const many = await Promise.all([1, 2, 3, 120].map((index) => app.read(`大量/n${index}.md`)));
+			check('まとめて指定し、ノートごとに変更', many.map((content) => content.match(/ {2}- ./g).map((line) => line.at(-1)).join('')).join() === 'C,A,ABC,C', many);
+			await page.evaluate(() => { window.app.plugins.plugins['bases-enhanced'].selectActions.setMode('区分', 'multiple'); });
+
+			// Choosing.
+			await openMenu('w1');
+			const list = await choices(page);
+			check('ノートで使われている値を選択肢に表示', ['進行中', '完了', '未着手', '保留', '未入力にする'].every((value) => list.options.includes(value)) && list.checked.join() === '進行中', list);
+			const colors = await menuColors(page);
+			check('メニューの文字色と背景色が異なる', colors.every(([front, back]) => front !== back), colors);
+			await shot(page, `mode-choose${process.env.DARK === '1' ? '-dark' : ''}`);
+			await item('完了').click();
+			await wait(page, 700);
+			check('値を置き換えて閉じる', await page.locator('.be-select-menu').count() === 0 && (await pills('w1')).join() === '完了', await pills('w1'));
+			check('要素1件のリストで保存', await app.read('作業/w1.md') === modeFiles()['作業/w1.md'].replace('進行中', '完了'), await app.read('作業/w1.md'));
+			check('置き換えた値の色を維持', await color('w1', '完了') === green, await color('w1', '完了'));
+			await page.keyboard.press('Control+z');
+			await wait(page, 700);
+			check('表の「元に戻す」で戻せる', (await pills('w1')).join() === '進行中' && await color('w1', '進行中') === blue, await pills('w1'));
+			await openMenu('w1');
+			await page.keyboard.type('レビュー中');
+			await page.keyboard.press('Enter');
+			await wait(page, 700);
+			check('新しい値を追加', (await pills('w1')).join() === 'レビュー中', await pills('w1'));
+			await openMenu('w1');
+			await item('未入力にする').click();
+			await wait(page, 700);
+			check('値を解除', !(await pills('w1')).length && !(await app.read('作業/w1.md')).includes('レビュー中'), await app.read('作業/w1.md'));
+			await openMenu('w1');
+			await item('進行中').click();
+			await wait(page, 700);
+			check('未入力から選んでもリストで保存', await app.read('作業/w1.md') === modeFiles()['作業/w1.md'], await app.read('作業/w1.md'));
+			await openMenu('w3');
+			check('残っている複数の値を両方表示', (await choices(page)).checked.length === 2, await choices(page));
+			await item('保留').click();
+			await wait(page, 700);
+			check('残っている値の片方を選ぶと1つになる', (await pills('w3')).join() === '保留', await pills('w3'));
+			await cell(page, 'w4', S).locator('.multi-select-pill').hover();
+			await cell(page, 'w4', S).locator('.multi-select-pill-remove-button').click();
+			await wait(page, 700);
+			check('ラベルの×で解除', !(await pills('w4')).length, await pills('w4'));
+			await openMenu('w4');
+			check('どのノートも使わなくなった新しい値も選べる', (await choices(page)).options.includes('レビュー中'), await choices(page));
+			await item('完了').click();
+			await wait(page, 700);
+			check('ほかのリスト型は複数の値のまま', (await pills('w2', 'note.担当者')).join() === '佐藤,鈴木' && Object.keys((await settingsNow()).selectionModes).join() === '状態');
+
+			// Other Bases, after a restart.
+			await wait(page, 500);
+			page = await app.restart();
+			dialog = page.locator('.be-select-modal');
+			if (process.env.BODY_CLASS) await page.evaluate((name) => document.body.classList.add(name), process.env.BODY_CLASS);
+			await open(page, '作業2.base');
+			check('並べ替えが働く', new Set(await names(page)).size === 4 && (await pills('w2')).join() === '完了', await names(page));
+			await openMenu('w2');
+			check('再起動後、別のBaseでも単一選択', (await choices(page)).checked.join() === '完了', await choices(page));
+			await page.keyboard.press('Escape');
+			await open(page, '分類.base');
+			const groups = () => page.$$eval('.bases-group-heading', (headings) => headings.map((heading) => heading.textContent));
+			check('フィルターとグループ化が働く', (await names(page)).slice().sort().join() === 'w2,w4' && (await groups()).length === 1, { names: await names(page), groups: await groups() });
+			await openMenu('w4');
+			await item('進行中').click();
+			await wait(page, 900);
+			check('値の変更がフィルターに反映', (await names(page)).join() === 'w2', await names(page));
+
+			// The properties of a note.
+			await page.evaluate(async () => window.app.workspace.getLeaf().openFile(window.app.vault.getFileByPath('作業/w2.md')));
+			await wait(page, 900);
+			const value = await page.locator('.workspace-leaf.mod-active .metadata-property[data-property-key="状態"] .metadata-property-value').boundingBox();
+			await page.mouse.click(value.x + value.width - 10, value.y + value.height / 2);
+			await wait(page, 300);
+			await item('進行中').click();
+			await wait(page, 900);
+			check('ノートのプロパティでも置き換え', (await app.read('作業/w2.md')).includes('状態:\n  - 進行中\n担当者'), await app.read('作業/w2.md'));
+
+			// Back again, through the form.
+			await open(page, '作業.base');
+			await headerMenu('状態');
+			await pick('選択肢を編集');
+			const mode = dialog.locator('[data-be-field="mode"]');
+			check('フォームに現在の選択方式を表示', await mode.inputValue() === 'single');
+			await dialog.locator('[data-be-field="property"]').fill('メモ');
+			check('リスト型でないプロパティでは選択方式を隠す', !await mode.isVisible());
+			await dialog.locator('[data-be-field="property"]').fill('状態');
+			await mode.scrollIntoViewIfNeeded();
+			await shot(page, 'mode-form');
+			await mode.selectOption('multiple');
+			await dialog.getByRole('button', { name: '保存' }).click();
+			await wait(page, 500);
+			const saved = await settingsNow();
+			check('フォームから複数選択に戻す', !Object.keys(saved.selectionModes).length && saved.selectProperties.length === 1, saved.selectionModes);
+			await openMenu('w3');
+			await item('進行中').click();
+			await wait(page, 700);
+			check('複数選択では従来どおり追加し、開いたまま', await page.locator('.be-select-menu').count() === 1 && (await pills('w3')).join() === '保留,進行中', await pills('w3'));
+			await page.keyboard.press('Escape');
+			check('切り替えても色を維持', await color('w3', '進行中') === blue && (await app.read('作業.base')).includes('color: blue'));
+
+			await headerMenu('状態');
+			await pick('選択式プロパティを解除');
+			await page.locator('.modal .mod-warning').click();
+			await headerMenu('担当者');
+			await pick('選択方式: 単一選択');
+			await dialog.getByRole('button', { name: '単一選択に変更' }).click();
+			await wait(page, 500);
+			await headerMenu('担当者');
+			await pick('選択方式: 複数選択');
+			check('列のメニューから戻すと、選択肢の自動登録も取り消す', !(await settingsNow()).selectProperties.length && !Object.keys((await settingsNow()).selectionModes).length, await settingsNow());
+			await page.evaluate(() => window.app.plugins.plugins['bases-enhanced'].enhanced.update({ selectProperties: [], selectionModes: { 状態: 'single' } }));
+			const settings = await openSettings(page);
+			await settings.getByText('単一選択。ノートで使われている値').scrollIntoViewIfNeeded();
+			await shot(settings, 'mode-settings');
+			check('設定画面の一覧に表示', (await settings.locator('body').innerText()).includes('単一選択。ノートで使われている値を選択肢として表示します。'));
 			check('エラーなし', !app.errors.length, app.errors);
 		} finally { await app.close(); }
 	},

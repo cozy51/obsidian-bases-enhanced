@@ -1,4 +1,5 @@
 import { Notice, Plugin, TFolder, type EventRef, type TFile } from 'obsidian';
+import { columnKind } from './compatibility/column-kind';
 import type { BaseController, BaseViewConfig } from './compatibility/base-controller';
 import {
 	findNativeTableView,
@@ -81,7 +82,7 @@ export default class BasesEnhancedPlugin extends Plugin {
 			this.save().catch(() => void new Notice(t('store.saveFailed'))));
 		this.migration = this.createMigration();
 		this.selectorMigration = this.createSelectorMigration();
-		this.selectActions = new DefinitionActions(this.app, this.enhanced);
+		this.selectActions = new DefinitionActions(this.app, this.enhanced, this.pluginFolder());
 		this.applying = new ApplyToBases(this.app, this.pluginFolder(), () => this.visuals.settings);
 		this.createFeatures();
 		this.addSettingTab(new BasesEnhancedSettingTab(this.app, this, this.enhanced));
@@ -297,7 +298,7 @@ export default class BasesEnhancedPlugin extends Plugin {
 			{ isEnabled, rowHeights: this.rowHeights, layoutControls: controls },
 		);
 		this.baseViews = new BaseViewManager(this.app, this.enhanced, (menu, root, propertyId) => {
-			this.selectActions.addHeaderItems(menu, propertyId, this.resultPaths(root));
+			this.selectActions.addHeaderItems(menu, propertyId, this.resultPaths(root), columnKind(this.app, root, propertyId) === 'list');
 			if (!this.visualsRunning || !['alignment', 'textWrap', 'pillWrap'].some((feature) => isEnabled(feature as keyof FeatureFlags))) return;
 			const scope = this.enhancer.scopeOf(root);
 			if (!scope || !getNativeViewConfig(this.app, scope)) return;

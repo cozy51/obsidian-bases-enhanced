@@ -5,7 +5,7 @@ import { scopeLabel } from './scope-fields';
 
 /** The options are gone after this; the values in the notes stay. */
 export class RemoveDefinitionModal extends Modal {
-	constructor(app: App, private readonly definition: SelectDefinition, private readonly remove: () => void) {
+	constructor(app: App, private readonly definition: SelectDefinition, private readonly single: boolean, private readonly remove: () => void) {
 		super(app);
 	}
 
@@ -13,6 +13,7 @@ export class RemoveDefinitionModal extends Modal {
 		const { property, options } = this.definition;
 		this.setTitle(t('select.removeTitle', { name: property }));
 		this.contentEl.createEl('p', { text: t('select.removeBody', { scope: scopeLabel(this.definition), count: options.length }) });
+		if (this.single) this.contentEl.createEl('p', { text: t('mode.removeKeeps') });
 		const actions = this.contentEl.createDiv('bpc-confirm-modal__actions');
 		actions.createEl('button', { text: t('common.cancel'), attr: { type: 'button' } }).addEventListener('click', () => this.close());
 		const confirm = actions.createEl('button', { text: t('select.remove'), cls: 'mod-warning', attr: { type: 'button' } });
