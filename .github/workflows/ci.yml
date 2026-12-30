@@ -23,6 +23,18 @@ jobs:
       - run: npm run test:bundle
       - name: Check that main.js in the repository is built from this source
         run: git diff --exit-code --stat -- main.js
+      - name: Check that a change to the plugin has a new version
+        if: github.event_name == 'pull_request'
+        run: |
+          # BRAT only updates when the version goes up.
+          version=$(node -p "require('./manifest.json').version")
+          tag=$(git ls-remote --tags origin "refs/tags/$version")
+          if [ -z "$tag" ]; then exit 0; fi
+          git fetch --depth=1 origin "refs/tags/$version:refs/tags/$version"
+          if ! git diff --exit-code --stat "refs/tags/$version" -- main.js styles.css; then
+            echo "::error::Version $version is already released. Run: npm version <version> --no-git-tag-version"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: bases-enhanced

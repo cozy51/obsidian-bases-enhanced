@@ -16,7 +16,9 @@ Obsidian 1.13.0 以降が必要です。
 2. 保管庫の `.obsidian/plugins/bases-enhanced/` フォルダーに3つのファイルを入れます。
 3. Obsidianを再読み込みし、「設定 → コミュニティプラグイン」で **Bases Enhanced** を有効にします。
 
-[BRAT](https://github.com/TfTHacker/obsidian42-brat) を使う場合は、`cozy51/obsidian-bases-enhanced` を追加します。
+[BRAT](https://github.com/TfTHacker/obsidian42-brat) を使う場合は、コマンド「BRAT: Add a beta plugin for testing」で `cozy51/obsidian-bases-enhanced` を追加します。バージョンは **Latest version** を選んでください。特定のバージョンを選ぶと、そのバージョンに固定され、更新されません。
+
+更新するには、コマンドパレットから、BRATのベータプラグインを更新するコマンドを実行します。BRATの設定で、起動時の自動更新もできます。手動で入れた場合も、BRATに追加すると、以後はBRATから更新できます。
 
 ## 使い方
 
@@ -180,7 +182,15 @@ npm run build
 
 `main.js` もリポジトリに含めています。`src/` を変更したら `npm run build` を実行し、`main.js` も一緒にコミットしてください。ソースとずれているとCIが失敗します。
 
-リリースするには、`npm version <バージョン>` でバージョンを更新し、同じ番号のタグをプッシュします。GitHub Actionsがテストとビルドを行い、Releasesに3つのファイルを公開します。
+### リリース
+
+BRATは、Releasesのバージョンが上がったときだけ更新します。プラグインの動作を変えるときは、同じプルリクエストでバージョンも上げてください。
+
+1. `npm version <バージョン> --no-git-tag-version` を実行します。`manifest.json`、`versions.json`、`main.js` なども更新されます。
+2. `CHANGELOG.md` に `## <バージョン>` の見出しで変更内容を書きます。この部分がリリースノートになります。
+3. `main` にマージします。GitHub Actionsがテストとビルドを行い、タグを作成して、Releasesに3つのファイルを公開します。
+
+公開済みのバージョンのまま `main.js` や `styles.css` を変更すると、プルリクエストのCIが失敗します。
 
 ## ライセンス
 
