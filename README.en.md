@@ -16,7 +16,9 @@ Needs Obsidian 1.13.0 or later.
 2. Put them in `.obsidian/plugins/bases-enhanced/` in your vault.
 3. Reload Obsidian and turn on **Bases Enhanced** under Settings → Community plugins.
 
-With [BRAT](https://github.com/TfTHacker/obsidian42-brat), add `cozy51/obsidian-bases-enhanced`.
+With [BRAT](https://github.com/TfTHacker/obsidian42-brat), run "BRAT: Add a beta plugin for testing" and add `cozy51/obsidian-bases-enhanced`. Choose **Latest version**: a specific version is frozen and does not update.
+
+To update, run the BRAT command that updates beta plugins, or turn on updates at startup in the BRAT settings.
 
 ## Use
 
@@ -105,7 +107,7 @@ npm run build
 
 `main.js` is kept in the repository. After a change in `src/`, run `npm run build` and commit it too; CI fails when it does not match the source.
 
-To release, run `npm version <version>` and push the tag. GitHub Actions tests, builds and publishes the three files.
+BRAT updates only when the version in Releases goes up, so raise it in the same pull request as a change to the plugin: run `npm version <version> --no-git-tag-version` and describe the change under `## <version>` in `CHANGELOG.md`. When it reaches `main`, GitHub Actions tests, builds, creates the tag and publishes the three files. CI fails when `main.js` or `styles.css` changes under a version that is already released.
 
 ## License
 

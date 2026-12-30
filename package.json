@@ -1,6 +1,6 @@
 {
 	"name": "bases-enhanced",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"description": "Formatting, layout, search and pagination for Obsidian Bases.",
 	"main": "main.js",
 	"type": "module",

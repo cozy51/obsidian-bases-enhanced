@@ -1,11 +1,14 @@
 name: Release
 
+# BRAT installs and updates from GitHub releases. A version in manifest.json that has no
+# release yet is released as soon as it reaches main; other pushes do nothing.
 on:
   push:
-    tags:
-      - '[0-9]+.[0-9]+.[0-9]+'
-  # From the Actions tab, on main: releases the version in manifest.json and creates its tag.
+    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: release
 
 permissions:
   contents: write
@@ -13,26 +16,42 @@ permissions:
   attestations: write
 
 jobs:
-  release:
+  check:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      released: ${{ steps.version.outputs.released }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Look for a release of the version in manifest.json
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(node -p "require('./manifest.json').version")
+          # Fails the job, rather than releasing, when the list cannot be read.
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          released=false
+          if grep -qxF -- "$version" <<< "$tags"; then released=true; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "released=$released" >> "$GITHUB_OUTPUT"
+          echo "Version $version, already released: $released"
+
+  release:
+    needs: check
+    if: needs.check.outputs.released == 'false'
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
-      - name: Resolve the version
-        run: |
-          version=$(node -p "require('./manifest.json').version")
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            if [ "$GITHUB_REF_NAME" != "main" ]; then echo "Run the release from main." >&2; exit 1; fi
-            if git ls-remote --exit-code --tags origin "refs/tags/$version" >/dev/null; then
-              echo "Tag $version already exists." >&2; exit 1
-            fi
-          elif [ "$GITHUB_REF_NAME" != "$version" ]; then
-            echo "The tag does not match manifest.json ($version)." >&2; exit 1
-          fi
-          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npm run lint
       - run: npm test
